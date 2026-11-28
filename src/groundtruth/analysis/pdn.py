@@ -308,6 +308,7 @@ def rails_with_ics(board: Board, ground: str) -> dict[str, list[str]]:
 
 STAGE = "stage:"                 # a PdnSpec source naming a power stage: "stage:conv1"
 MAX_KEYS = 8                     # key frequencies (peaks, the worst point) where each decap's own impedance is solved
+PDN_MIN_RESOLUTION = 2.0         # the PDN's board-wide model at least at this resolution [A130]
 MIN_GAIN_DB = 1.0                # a fix must lower the highest |Z| near its point by at least this
 MAX_CERAMIC = 47e-6              # the largest ceramic a fix suggests (a bigger one is no part of that ESL)
 SPOT_SPAN = 10.0                 # a fix's spot is judged over this factor either side of its point
@@ -507,6 +508,7 @@ class PdnResult:
     i_step_detail: list = field(default_factory=list)   # [{part, amps, how}] behind an estimated step
     check_to: float = 100e6
     ripple: float = 0.05                # the allowed deviation, a fraction of the voltage (the spec's)
+    resolution: float = 1.0             # the resolution its board-wide model was built at (>= PDN_MIN_RESOLUTION)
     dc_view: str = ""                   # the rail's DC run (a DC load view "<name> (PDN DC)"), dc_ics from it
     dc_ics: list = field(default_factory=list)      # [{part, v, drop_mv, limit, ...}] every IC it loads
     left_out: list = field(default_factory=list)    # [{part, pads: [[x, y]]}] ICs not solved as ports (off the grid)
@@ -1026,7 +1028,10 @@ def prepare_pdn(model: BoardModel, specs: list) -> tuple[list, list, list]:
             # the rail and its ground on every copper layer; the capacitance between their facing copper
             layers = list(board.copper_layers)
             h = min((board.stackup.dielectric_between(x, y) for x, y in zip(layers, layers[1:])), default=0.2)
-            d = _choose_pitch(max(h, 0.25), bbox, len(layers), a.cavity_max_nodes, "auto", a.resolution)
+            # at least PDN_MIN_RESOLUTION: a rail's peaks were not grid-converged at 1 (refboard: 2.54 Ω @ 4.2 MHz at
+            # 1, 0.90 @ 5.6 MHz at 2, 0.79 @ 5.6 MHz at 4) [A130]; a higher Preferences resolution applies as it is
+            res.resolution = max(a.resolution, PDN_MIN_RESOLUTION)
+            d = _choose_pitch(max(h, 0.25), bbox, len(layers), a.cavity_max_nodes, "auto", res.resolution)
             st = model.build(bbox, layers, nets, d, True)
             branches, src_text = [], ""
             src = None
@@ -1142,7 +1147,8 @@ def prepare_pdn(model: BoardModel, specs: list) -> tuple[list, list, list]:
             res.notes.append("without the fine model at the pins: " + "; ".join(why))
         res.nodes, res.pitch_mm = st.nodes, st.d
         res.notes.append(f"PDN modelled on the whole board: {spec.rail} and {ground} on {len(layers)} layers, "
-                         f"{st.nodes} nodes at {st.d:.2f} mm, {len(meta)} IC port(s)")
+                         f"{st.nodes} nodes at {st.d:.2f} mm (resolution {res.resolution:g}: at least "
+                         f"{PDN_MIN_RESOLUTION:g} for a rail's peaks), {len(meta)} IC port(s)")
         # the scheduler's progress names a setup by spec.name: the label (the rail when no name is set)
         setups.append(PdnSetup(replace(spec, name=spec.label), res, run, meta, list(plane.branches), st))
     return setups, results, issues
@@ -1678,17 +1684,25 @@ def _explain_peaks(setup: PdnSetup, config) -> None:
             k = fs.index(pk["f"])
             below = next((j for j in range(k - 1, -1, -1) if not (ring and ring[j])), None)
             above = next((j for j in range(k + 1, len(fs)) if not (ring and ring[j])), None)
-            low = holds[below]["part"] if below is not None else None
-            high = holds[above]["part"] if above is not None else None
-            # the capacitive side's capacitance: every decap carrying at least USEFUL_SHARE of the IC's current at
-            # the solve above (a bank of equal parts together: four 1 µF are 4 µF, Z0 a quarter of one's), else the
-            # curve's own capacitance there (the planes, the source)
-            group = []
-            if above is not None:
-                # and still capacitive there: below their own resonance (a bigger decap still carrying current above
-                # the peak is the inductive side's, not this one's)
-                group = [r for r in rows if (port.get("shares", {}).get(r) or [0] * len(fs))[above] >= USEFUL_SHARE
-                         and (rows[r].get("srf") or 0.0) > fs[above]]
+            # the pair from the currents AT the peak (the tank's parts carry several times the IC's current there):
+            # the inductive side the part carrying most that is above its own resonance (or the source), the
+            # capacitive side the one below its own resonance. The nearest solves that do not ring (the first way)
+            # can lie decades away when a whole band rings: they named the source for a 22 µF's track against a
+            # 100 nF on refboard [A128]
+            sh = port.get("shares", {})
+            here = {r: (v[k] if len(v) > k else 0.0) for r, v in sh.items()}
+            ind = {r: s_ for r, s_ in here.items()
+                   if r.startswith("source") or (r in rows and 0.0 < (rows[r].get("srf") or 0.0) < pk["f"])}
+            cap = {r: s_ for r, s_ in here.items() if r in rows and (rows[r].get("srf") or 0.0) > pk["f"]}
+            low = max(ind, key=ind.get) if ind and max(ind.values()) >= USEFUL_SHARE else (
+                holds[below]["part"] if below is not None else None)
+            high = max(cap, key=cap.get) if cap and max(cap.values()) >= USEFUL_SHARE else (
+                holds[above]["part"] if above is not None else None)
+            # the capacitive side's capacitance: every decap below its own resonance carrying a share comparable to
+            # the largest there (a bank of equal parts together: four 1 µF are 4 µF, Z0 a quarter of one's), else the
+            # curve's own capacitance at the solve above (the planes, the source)
+            group = ([r for r, s_ in cap.items() if s_ >= max(USEFUL_SHARE, 0.25 * cap[high])]
+                     if high in cap else [])
             c_high = sum((rows[r].get("C_dc") or rows[r].get("C") or 0.0) for r in group) if group else None
             if not c_high and above is not None:
                 c_high = 1 / (2 * math.pi * fs[above] * max(port["z_ohm"][above], 1e-12))
@@ -1726,9 +1740,9 @@ def _explain_peaks(setup: PdnSetup, config) -> None:
             # the level itself is what is short) and not without the capacitive side's value; why not, said
             if not (res.target_ohm and pk.get("margin_db", 99) < WARN_DB):
                 continue
-            if config.analysis.resolution < 2:
+            if setup.res.resolution < 2:
                 # a peak's height and frequency depend on the grid (refboard: 2.54 Ω @ 4.2 MHz at 1x, 0.79 Ω @
-                # 5.6 MHz at 4x): its fix is only as good as the curve
+                # 5.6 MHz at 4x): its fix is only as good as the curve (only below PDN_MIN_RESOLUTION, set lower)
                 pk["grid_note"] = ("its height and frequency depend on the grid: check at resolution 2 or more "
                                    "(Preferences) before adding parts")
             soft = trusted and pk.get("q", 9) < 1
@@ -1793,7 +1807,7 @@ def _explain_peaks(setup: PdnSetup, config) -> None:
         else:
             w["cause"] = f"held by {hold} at its own resonance (its ESR and the copper's resistance)"
         w["fixes"] = []
-        if config.analysis.resolution < 2 and ph <= 45:     # (an inductive rise converges; a resonance less so)
+        if setup.res.resolution < 2 and ph <= 45:     # (an inductive rise converges; a resonance less so)
             w["grid_note"] = ("its height and frequency depend on the grid: check at resolution 2 or more "
                               "(Preferences) before adding parts")
         hold = setup.spot_of.get((p, w["f"]), hold)          # the spot refine drove round the point

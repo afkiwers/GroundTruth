@@ -177,6 +177,9 @@ def test_the_pins_fine_model_makes_a_coarse_grid_converge(tmp_path, monkeypatch)
     the difference: the coarse grid then reads the fine grid's |Z| (within 5 %), the same from 4000 and 24000
     nodes (within 1.5 %). Below, in the capacitors' range, nothing changes."""
     from groundtruth.analysis import pdn as P
+    # this tests the correction on coarse grids by their node budgets: the PDN's own floor (resolution 2, [A130])
+    # would refine them away
+    monkeypatch.setattr(P, "PDN_MIN_RESOLUTION", 1.0)
     caps = [("C1", "100n", (22.0, 15.0)), ("C2", "100n", (18.0, 15.0)), ("C3", "100n", (20.0, 17.0)),
             ("C4", "100n", (20.0, 13.0))]
 
@@ -532,11 +535,14 @@ def test_a_tiny_cap_beside_a_big_one_does_little(tmp_path):
     assert any(l.startswith("C1") for l in labels)
 
 
-def test_ringing_decaps_do_not_read_as_working_and_a_left_out_ics_decap_is_not_flagged(tmp_path):
+def test_ringing_decaps_do_not_read_as_working_and_a_left_out_ics_decap_is_not_flagged(tmp_path, monkeypatch):
     """10 µF and 100 nF (an anti-resonance between them) and U2 cut off from the rail (left out of the ports) with a
     10 nF decap beside it: the in-phase shares stay within 0 … 1 at every frequency (the current circulating between
     the two decaps cancels out), and the decap beside U2 is not called useless (it decouples an IC the model did not
-    draw from), marked for_left_out."""
+    draw from), marked for_left_out. (At resolution 1: at the PDN's floor of 2 the 10 nF carries 5 % on its own,
+    which does not exercise the left-out path.)"""
+    from groundtruth.analysis import pdn as P
+    monkeypatch.setattr(P, "PDN_MIN_RESOLUTION", 1.0)
     p, issues, _ = _run(tmp_path, "ring", PdnSpec("VDD", source="none", voltage=3.3, i_step=1.0), cut_ic=True,
                         caps=[("C1", "10u", (22.0, 15.0)), ("C2", "100n", (18.0, 15.0)),
                               ("C3", "10n", (31.5, 22.0))])
@@ -627,13 +633,16 @@ def test_a_peak_is_explained_and_the_worst_points_fix_is_what_a_real_part_does(t
     w = port["worst"]
     assert w["f"] >= 1e8 and "inductance above the decaps" in w["cause"]
     fx = w["fixes"][0]
-    assert fx["beside"] == "C1" and fx["z_local_new"] < fx["z_local_old"] and not fx["peak"]
+    assert fx["beside"] in ("C1", "C2") and fx["z_local_new"] < fx["z_local_old"] and not fx["peak"]
     assert "nH there" in w["cause"]
-    b, _, _ = _run(tmp_path, "m5b", SPEC_2CAP, source=True, caps=CAPS_2 + [("C3", "10u", (22.0, 13.6))])
+    # a real third part of that value next to the one the fix names (both decaps 2 mm from the IC: which holds the
+    # 100 MHz point depends on the grid)
+    near = {"C1": ("10u", (22.0, 13.6)), "C2": ("100n", (18.0, 13.6))}[fx["beside"]]
+    b, _, _ = _run(tmp_path, "m5b", SPEC_2CAP, source=True, caps=CAPS_2 + [("C3", near[0], near[1])])
     real = b.ports[0]["z_ohm"][b.ports[0]["f"].index(fx["f_local_new"])]
     assert fx["z_local_new"] == pytest.approx(real, rel=0.03)
     (iss,) = [i for i in issues if i.check == "pdn_impedance"]
-    assert "inductance above the decaps" in iss.message and "beside C1" in iss.message
+    assert "inductance above the decaps" in iss.message and f"beside {fx['beside']}" in iss.message
     row = next(r for r in p.decaps if r["ref"] == "C2")
     assert row["without"]["db"] > 0 and row["without"]["margin_without"] < row["without"]["margin_with"]
 
@@ -676,3 +685,19 @@ def test_a_fix_is_judged_by_where_the_peak_moves_and_a_bank_counts_as_one_capaci
     bump = max((x for x in q.ports[0]["peaks"] if x.get("c_above")), key=lambda x: x["c_above"])
     assert bump["c_above"] == pytest.approx(4 * c1, rel=1e-6) and "3 more in parallel" in bump["cause"]
     assert bump["z0"] == pytest.approx(1 / (2 * math.pi * bump["f"] * 4 * c1), rel=0.15)    # the fit's, near the bank's
+
+
+def test_the_pdn_model_is_built_at_resolution_2_at_least(tmp_path):
+    """[A130] At the run's resolution 1 the rail's board-wide model is built at 2 (cells 1/√2 of the size at 1: the
+    note says it); a higher resolution, 4, is kept."""
+    from dataclasses import replace
+    out = {}
+    for r in (1.0, 4.0):
+        b, sc, _ = make(tmp_path, pdn_board(caps=[("C1", "1u", (22.0, 15.0))]), f"res{int(r)}", nets=())
+        sc.set_pdn([PdnSpec("VDD", source="none", voltage=3.3, i_step=1.0)])
+        sc.save()
+        cfg = SettingsFile.load(sc.path).config
+        cfg = replace(cfg, analysis=replace(cfg.analysis, resolution=r))
+        out[r] = simulate(b, cfg).pdn[0]
+    assert out[1.0].resolution == 2.0 and out[4.0].resolution == 4.0
+    assert any("resolution 2: at least 2" in n for n in out[1.0].notes)

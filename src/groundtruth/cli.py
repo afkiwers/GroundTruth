@@ -758,7 +758,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "analysis.plane_screening in the settings, off)")
         sp.add_argument("--resolution", type=float, choices=(1, 2, 4, 8, 16, 20, 25), metavar="N",
                         help="every model gets N times the nodes (cells 1/sqrt(N) in size): 1 (default), 2, 4, 8, "
-                             "16, 20, 25; memory and time grow about as much")
+                             "16, 20, 25; memory and time grow about as much (a PDN rail's model at least 2)")
         sp.add_argument("--all-cores", action="store_true",
                         help="use every physical core: auto threads unlimited and several frequencies per refinement "
                              "round (faster on big machines; figures can differ slightly between machines)")
