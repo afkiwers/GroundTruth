@@ -32,7 +32,8 @@ A job from another code version (protocol.code_id) or another NumPy major versio
 classes and pickles must match the plugin's.
 
 The server's settings (port, jobs at a time, solver threads, GPU, how long results are kept) are read at every start
-from `server.json` next to the key (made with the defaults on the first start); a command-line option overrides its
+from `server.json` in the server's folder (default_key_file()'s: `--key-file` moves only the key; made with the
+defaults on the first start); a command-line option overrides its
 entry for that run (settings()).
 """
 from __future__ import annotations

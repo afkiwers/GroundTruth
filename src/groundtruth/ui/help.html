@@ -2280,7 +2280,7 @@ memory), <code>threads</code> (solves in parallel), <code>conducted</code> (cisp
 (another radiated limit: MIL-STD-461G RE102 by name, e.g. <code>re102_ground_army</code> or
 <code>re102_aircraft_external</code> (fixed wing, from 2 MHz) or <code>re102_helicopter</code> (from 10 kHz), at 1 m with the standard's bandwidths; or a curve of your own: a name, the
 distance and its points), <code>mil461</code> (the MIL-STD-461 revision, <code>G</code> or <code>H</code>: under H
-the ships' CE101 limit runs to 20 kHz; nothing else here differs), <code>ce101</code> (MIL-STD-461 CE101,
+the ships' CE101 limit runs to 20 kHz; nothing else here differs; <code>ships</code> is CE101-1, the DC curve: AC-powered ship equipment's Figures CE101-2 / -3 are not modelled), <code>ce101</code> (MIL-STD-461 CE101,
 the input leads' current from 30 Hz to 10 kHz, ships under 461H to 20 kHz: <code>aircraft</code> or
 <code>ships</code>; a motor bridge's
 commutation lines, strongest at six times the electrical frequency, read through the bus capacitors and the test
@@ -2351,8 +2351,10 @@ check's severity or switches it off (the check names are in the <a href="#issues
   <tr><td>Not for</td><td>a Mac (Apple Accelerate is built in; a Mac compute server's installer sets it up) or
     an ARM PC</td><td>a Mac (no double precision on Apple GPUs) or Intel graphics</td></tr>
   </table>
-  Both change only the speed: the results are the same to the solver's tolerance. A compute server gets them from
-  its own installer (<code>install_server.cmd</code> / <code>install_server.command</code>).</li>
+  Both change only the speed: the results are the same to the solver's tolerance. A compute server gets the NVIDIA GPU build
+  from its installer (<code>install_server.cmd install --cuda cu126</code>, <code>cu128</code> for RTX 50 cards); Intel MKL and
+  the AMD Radeon builds from the plugin (Server administration › Options…); on a Mac <code>install_server.command</code>
+  builds the Apple Accelerate helper.</li>
 <li>With PyTorch installed in the plugin's environment on a machine with an NVIDIA GPU (CUDA) or an AMD Radeon
   (ROCm, e.g. a Radeon 860M), the solver's iterations run on the GPU (<b>GPU</b> in Preferences, or
   <code>analysis.gpu</code>: auto). The status line ends with "solved on GPU &lt;name&gt;". The installer is
@@ -2446,6 +2448,8 @@ optional packages, how long they keep results, clearing past jobs, and the passw
 asks for this computer's <b>administration password</b> when it opens; the first time, when none is set, it asks
 you to choose one (at least 6 characters; typed twice). Only a salted hash of it is kept, in this computer's
 ui.json: it guards against changes made by accident or in passing, not against someone using your Windows account.
+The server does not know it: it takes these requests from anyone with its access key (whoever has the key can change
+how long results are kept, install or remove the optional packages and update it to a newer signed build).
 Forgotten? Remove the <code>past_jobs_password</code> entry from ui.json and set a new one. <b>Change
 password…</b> in the window sets another.</p>
 
@@ -2457,8 +2461,8 @@ computer). <b>Update</b>
 (the selected server) or <b>Update all</b> installs this plugin's own version on them (after a confirmation
 listing each server's version now and after); each row shows how far its
 update is. A server takes it only when it was installed with remote updates on (asked on its first install, or
-<code>install_server.cmd install --remote-update on</code>), the package is signed with the release key of the
-build PC its last manual install came from (every manual install resets that key), and the package is newer than
+<code>install_server.cmd install --remote-update on</code>), the package is signed with the release key whose public
+half came in the server package last installed by hand (every official release's; every manual install resets it), and the package is newer than
 what it runs. When jobs are running on a server you are asked what to do: <b>Update after the jobs</b> (the update waits at the
 server and installs by itself once they have finished; no queued job starts before it) or <b>Update now, cancel
 the jobs</b> (their owners see why and run them again on the new version). A server never cancels a job for an
@@ -2473,9 +2477,9 @@ and the options that suit its machine to <b>install</b>, and asks again before i
 index and installs it once no job is running (queued jobs wait); its row shows how far it is, and afterwards the
 server looks for its GPUs again. Only a server installed as a service takes this, and only for the options of its
 own fixed list: the plugin sends an option's name, never a package or an address, and the request is signed with
-the server's key like every other. The server keeps pip's output in <code>options.log</code> in its folder. A Mac server offers nothing here, and needs
-nothing: its solves run on the CPU (no GPU build is used on a Mac) and an Apple-silicon Mac can't run Intel MKL;
-Options… says so.</p>
+the server's key like every other. The server keeps pip's output in <code>options.log</code> in its folder. A Mac server offers no GPU build (its solves
+run on the CPU); an Apple-silicon Mac offers nothing (no Intel MKL), an Intel Mac lists Intel MKL, though Accelerate
+is already faster there; Options… says so.</p>
 <p><b>Keep results</b>: how long the selected server keeps a finished result for its owner, 1 to 720 hours (30
 days; 24 by default). <b>Set</b> changes it at once, also for the results already waiting, and the server saves it in
 its settings file for its next starts; the list's <i>Keeps results</i> column shows each server's. Longer helps when
@@ -2495,20 +2499,24 @@ CPU (no GPU support there: Apple GPUs have no double precision).</p>
 <p><b>Install the server as a background service</b> (recommended: it starts with Windows, runs with nobody
 logged in, restarts itself; on the powerful PC, Windows 10/11 or Windows Server, with KiCad 10 installed):</p>
 <ol>
-<li>Unzip the <b>server package</b> (<code>groundtruth-server-&lt;version&gt;.zip</code>, built with the KiCad
-  package of the same version) on the server and double-click <b>install_server.cmd</b>; allow it to run as
+<li>Unzip the <b>server package</b> (<code>groundtruth-server-&lt;version&gt;-&lt;commit&gt;.zip</code>, attached to
+  each GitHub release next to the KiCad package of the same version) on the server and double-click <b>install_server.cmd</b>; allow it to run as
   administrator. It installs into <code>C:\ProgramData\GroundTruth</code> (its own copy of GroundTruth and its
   libraries, from the internet), opens TCP 8765 in the firewall for the private and domain networks, starts the
   service and shows the <b>address and access key</b> to give to the users.</li>
 <li>Updates: unzip the new server package and double-click its install_server.cmd (the key, settings, queued jobs
-  and waiting results stay). <code>install_server.cmd status | key | stop | start | uninstall</code>; with an NVIDIA
-  GPU <code>install_server.cmd install --cuda cu126</code>. Its README.md has the details.</li>
-<li>The settings are in <code>C:\ProgramData\GroundTruth\server.json</code> (as below); the logs
-  <code>server.log</code> and <code>service.log</code> are next to it. Give the server a page file of at least its
+  and waiting results stay). <code>install_server.cmd status | log | key | stop | start | uninstall [--purge]</code>
+  (uninstall keeps the key, settings, jobs and logs unless --purge); with an NVIDIA GPU <code>install_server.cmd install
+  --cuda cu126</code> (<code>cu128</code> for RTX 50 cards, <code>cu118</code> for old drivers). Its README.md has the details.</li>
+<li>The settings are in <code>C:\ProgramData\GroundTruth\server.json</code> (as below); the folder is for administrators
+  only, so read the logs (<code>server.log</code>, <code>service.log</code>) with <code>install_server.cmd log</code>
+  (<code>--find TEXT</code>, <code>--lines N</code>). Give the server a page file of at least its
   RAM's size: the solver reserves far more memory than it uses.</li>
 </ol>
 
-<p><b>Several servers: a cluster.</b> Servers with the <b>same access key</b> find each other on the local network
+<p><b>Several servers: a cluster.</b> Servers with the <b>same access key</b>, the same GroundTruth version and
+clocks within 2 minutes of each other (keep Windows time sync on: a server whose clock is off is silently not found)
+find each other on the local network
 (they announce themselves on UDP port 8766, signed with the key; the installer opens it for the private and domain
 networks) and the first one to find another becomes the cluster's <b>lead</b>. Install the first server as above;
 install every further one with <code>install_server.cmd install --key</code>: it asks for the first one's key
@@ -2522,8 +2530,9 @@ the cluster, a server that has the key but another GroundTruth version (update i
 was lost (not heard for 20 s), came back or restarted, and lead changes (all of it also in each server's
 server.log).</p>
 <p><b>A Simulate on a cluster is split over its servers.</b> Send it to any server of the cluster: a member passes
-it on to the lead (your plugin then follows the job there; if the lead does not answer, the member runs it). The
-lead splits it by item: every signal net, power stage and motor bridge is simulated on one of the servers, and the
+it on to the lead (your plugin then follows the job there; if the lead does not answer, the member takes it and splits it
+over the servers that answer). The lead splits it by item: every signal net, power stage, motor bridge, DC-load rail and
+PDN rail is simulated on one of the servers, and the
 parts are joined into one result. <b>Each server gets what it can do:</b> an item only goes to a server with the
 memory free for it (a 16× power stage needs about 9 GB: a laptop with 2 GB free gets the small nets, or nothing),
 and more items go to the faster servers. The lead learns from every run: each item's real peak memory and each
@@ -2532,7 +2541,7 @@ server it fits (the progress line says so), and is not sent there again. When a 
 only, no other server answering), the Server jobs tab's details say why (Cluster:). It is the same result as
 from one server: the same issues, figures and maps, and the power stages' DC currents still added up together; a
 note under the results names the servers and how long each part took. A server that drops out during the run has
-its part done by the lead after two minutes; Cancel stops every part. Thermal, Current capacity, Suggest fixes
+its part moved after two minutes to the server that has the memory for it and would finish it soonest; Cancel stops every part. Thermal, Current capacity, Suggest fixes
 and a Simulate of a single item run on one server as before. The speed-up comes from boards with several nets or
 power stages: one big item can't be split further.</p>
 
@@ -2584,6 +2593,9 @@ power stages: one big item can't be split further.</p>
     fetched); also set from a plugin, Server administration, Keep results (at once, no restart).</li>
   <li><code>"port": 8765</code>: another port (then open that one in the firewall, and add <code>:port</code> to the
     address in the users' Preferences).</li>
+  <li><code>"beacon_port": 8766</code>: the cluster's UDP port (0: no cluster); <code>"lead"</code> and
+    <code>"peers"</code>: see the cluster above; <code>"remote_update"</code> (set by <code>install --remote-update</code>)
+    and <code>"address"</code> (set by <code>install --address</code>).</li>
   </ul>
   The same options can be given once on the command line, overriding the file for that run, e.g.
   <code>groundtruth_server.cmd --workers 2 --threads 4</code> (also <code>--gpu</code>, <code>--keep-hours</code>,

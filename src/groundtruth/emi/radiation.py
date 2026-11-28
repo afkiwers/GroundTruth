@@ -102,6 +102,19 @@ def limit_range(cls) -> tuple[float, float]:
     return 30e6, 6e9
 
 
+def below_30mhz_note(cls) -> str:
+    """A note when the radiated limit reaches below 30 MHz (an RE102 curve from 10 kHz or 2 MHz, a user limit): what
+    the estimate there is and is not [A131]; "" otherwise."""
+    lo = limit_range(cls)[0]
+    if lo >= 30e6:
+        return ""
+    return (f"{describe_limit(cls)} reaches down to {lo / 1e6:g} MHz: below 30 MHz the estimate is the board loops' "
+            "magnetic-dipole field at the standard's distance (near field included), at the worst orientation. A "
+            "rod antenna there reads the vertical electric field, which in a real setup is mostly from electric "
+            "sources this model leaves out (a switch node's dV/dt coupling to its surroundings, the cables): read "
+            "the margin below 30 MHz as the loops' share only, not as the unit's")
+
+
 def describe_limit(cls) -> str:
     """A limit in words, for messages and reports ("CISPR 32 class B", or a user limit's name)."""
     return cls.name if isinstance(cls, RadiatedLimit) else f"CISPR 32 class {cls}"
@@ -143,9 +156,12 @@ def limits(freqs, cls: Union[str, RadiatedLimit] = "B") -> tuple[np.ndarray, np.
     return lim, dist
 
 
-# CISPR 16 receiver resolution bandwidth [CISPR 16-1-1]: 120 kHz (30 MHz-1 GHz, quasi-peak) and 1 MHz above 1 GHz.
+# CISPR 16 receiver resolution bandwidth [CISPR 16-1-1]: band A (9-150 kHz) 200 Hz, band B (150 kHz-30 MHz) 9 kHz,
+# bands C/D (30 MHz-1 GHz) 120 kHz, 1 MHz above 1 GHz. CISPR 32's radiated limits start at 30 MHz; a user limit with
+# CISPR bandwidths can reach below it, where 120 kHz added several harmonics of a slow switching frequency into one
+# reading (7 of a 20 kHz PWM's: ~17 dB high; audit round 12's open item, closed 2026-11-29).
 # A table is [(upper frequency, bandwidth), ...] in ascending order.
-RBW_BANDS = [(1e9, 120e3), (np.inf, 1e6)]
+RBW_BANDS = [(150e3, 200.0), (30e6, 9e3), (1e9, 120e3), (np.inf, 1e6)]
 
 
 def receiver_bandwidth(freqs, bands=RBW_BANDS) -> np.ndarray:

@@ -4512,6 +4512,10 @@ def _simulate(board: Board, config: Config, nets: Optional[list[str]], progress:
         result.notes.append(f"Use all cores: {solver_threads(config)} solver threads, up to {ALL_CORES_K} frequencies "
                             "per refinement round on a budget raised as much; figures can differ slightly from a "
                             "run without it, or on a computer with another number of cores")
+    from ..emi.radiation import below_30mhz_note
+    note = below_30mhz_note(config.analysis.limit_spec())            # a limit below 30 MHz: what the estimate is [A131]
+    if note and (config.nets or config.converters or config.bridges):
+        result.notes.append(note)
     issues = [] if part is not None else list(checks.issues)        # a part's check issues stay in result.checks
     specs = {s.name: s for s in config.nets}
     todo = [(k, r) for k, r in checks.routes.items() if not nets or k[0] in nets]

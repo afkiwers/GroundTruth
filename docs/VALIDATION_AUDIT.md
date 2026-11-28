@@ -847,10 +847,10 @@ harmonics' sum, and a look at what the test site and the receiver do with the nu
 
 A round across the whole tool, asked for as "another full audit of the physics", with the help and the references
 checked against the code and their sources. Independent reviewers read one area each and reported findings; every
-finding was then checked against the code or recomputed before anything was changed. Done so far: the
-references, the help, the field solver's and the emission estimates' physics. **Not done yet** (see "Open" below):
-the thermal and DC models, power integrity / signal integrity / the circuit solver, and a second pass over the
-converters, bridges and signal paths.
+finding was then checked against the code or recomputed before anything was changed. Reviewed: the references,
+the help, the field solver's and the emission estimates' physics, the thermal and DC models, power integrity /
+signal integrity / the circuit solver, and a second pass over the converters, bridges and signal paths (the T-, C-
+and P- findings below). The items it left open were closed on 2026-11-29 ("Open items, closed" below).
 
 | ID | Finding | Severity | Status |
 |---|---|---|---|
@@ -886,10 +886,26 @@ converters, bridges and signal paths.
   25's average table, CE102 and its LISN, the receiver bandwidths, the trapezoid spectrum and `pulse_shape`, the
   spread receiver's average detector (0.2 dB), the path line's limits, IPC-2221B's spacing table and capacity
   constants, copper's constants, the convection correlations.
-- **Open** (round 12 is not finished): the three areas named above have not been reviewed; of the help, the parts of the help the review did not read (menus, the results panels, the Server section, the
-  guides in full); MIL-STD-461's CE101 and RE102-1 / -2 figure values were not re-read; suspicions noted and not
-  checked: a limit of the user's with CISPR bandwidths below 30 MHz, `edge_charge_factor` on the ripple ramp's
-  harmonics, RE102 below 30 MHz (a rod antenna's vertical field).
+- **Open items, closed (2026-11-29, branch `audit-12-open`):**
+  - A user radiated limit with CISPR bandwidths below 30 MHz read with 120 kHz there: several harmonics of a slow
+    switching frequency in one reading (seven of a 20 kHz PWM's, 16.9 dB high). Fixed: CISPR 16-1-1's band A
+    (200 Hz, 9-150 kHz) and band B (9 kHz, 150 kHz-30 MHz) in `radiation.RBW_BANDS` (CISPR 32's own limits start
+    at 30 MHz: unchanged); tests/test_audit12_open.py.
+  - `edge_charge_factor` on the ripple ramp's harmonics: settled by P-2 (the charge on the flat pulse only) and its
+    sampled-waveform test; the case P-2's test lacked, an RC snubber with the ramp, now checked the same way: every
+    harmonic within 0.3 dB (tests/test_audit12_open.py).
+  - RE102 below 30 MHz (a rod antenna's vertical field): the loop's field formula is right there (the near-field
+    term, checked against the exact dipole), but the rod's reading in a real setup is mostly from electric sources
+    the model leaves out; documented [A131], and a run note says so whenever the limit reaches below 30 MHz.
+  - MIL-STD-461's CE101 / RE102 figure values, re-read from MIL-STD-461G (11 December 2015), its figures' vector
+    paths where the PDF has them (CE101-1, CE101-4, CE102-1, RE102-2, RE102-4) and the scanned ones by eye (RE102-1,
+    RE102-3; ±0.5 dB, ±5 % on a knee): every built-in breakpoint and Table II's bandwidths match, the submarine
+    internal curve's unlabelled low end (88 dBµV/m at 10 kHz to 50 at 0.8 MHz) included. A code comment had the
+    ships' CE101 slope as 20 dB/decade (it is ~32.5): corrected. Not modelled, now said in the help and the settings
+    guide: AC-powered ship equipment's CE101-2 / -3 (`ships` is the DC curve). Not confirmed (no copy of 461H was
+    available): 461H's CE101-1 continued to 66 dBµA at 20 kHz (461G's slope continued gives 66.2), the "lesser of"
+    relaxation and the space curve's label.
+  - The help's menus, Results panels, Server section and the guides in full: HELP_REVIEW
 
 ## Remaining risks and unverified items
 - SP-19: above 1 GHz a board-wide resonance's worst margin moves about ±2 dB between the 4x, 8x and 16x grids on

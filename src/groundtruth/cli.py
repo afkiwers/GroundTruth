@@ -889,8 +889,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_compare)
 
     sp = sub.add_parser("serve", help="run the compute server: the plugin on other computers sends its Simulate, "
-                                      "Suggest fixes and Thermal jobs here (local network)")
-    # the defaults live in the server's settings file (server.json next to the key, made on the first start); an
+                                      "Suggest fixes, Check, Compare what-if, Thermal and Current capacity jobs here "
+                                      "(local network)")
+    # the defaults live in the server's settings file (server.json in the server's folder, made on the first start;
+    # --key-file moves only the key); an
     # option given here overrides its entry for this run
     sp.add_argument("--host", default="0.0.0.0", help="address to listen on (default: every network of this PC)")
     sp.add_argument("--port", type=int, help="port (settings file; default 8765; open it in the firewall for the "
