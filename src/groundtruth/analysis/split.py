@@ -61,8 +61,10 @@ def split_items(config: Config, nets: Optional[list] = None) -> list[dict]:
             out.append({"name": d.name, "kind": "dcload", "cost": COST_ROUTE, "mem_gb": GB_PER_MNODE * budget * 3})
     for d in getattr(cfg, "pdn", ()):             # a PDN rail: ~30 solves of a whole-board model (the cavity budget)
         if not nets or d.label in named:
-            out.append({"name": d.label, "kind": "pdn", "cost": COST_ROUTE * 3,
-                        "mem_gb": GB_PER_MNODE * max(cavity, a.cavity_max_nodes * a.resolution / 1e6)})
+            from .pdn import PDN_MIN_RESOLUTION    # its model at least at that resolution [A130]: memory and time
+            r_pdn = max(a.resolution, PDN_MIN_RESOLUTION)                  # about that many times the nodes'
+            out.append({"name": d.label, "kind": "pdn", "cost": COST_ROUTE * 3 * r_pdn / max(a.resolution, 1e-9),
+                        "mem_gb": GB_PER_MNODE * max(cavity, a.cavity_max_nodes * r_pdn / 1e6)})
     return out
 
 
