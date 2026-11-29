@@ -1083,7 +1083,8 @@ def draw_spectrum(fig: Figure, rr: RouteResult) -> None:
     if rr.kind == "converter":
         _converter_spectrum(fig, rr)
         return
-    split = getattr(rr, "emission_split", None) if rr.kind == "route" else None
+    # the split under it where the figure has room for both (a small figure: the spectrum alone)
+    split = getattr(rr, "emission_split", None) if rr.kind == "route" and fig.get_size_inches()[1] >= SPLIT_MIN_IN         else None
     if split:                                 # the spectrum over where along the route it comes from [A135]
         gs = fig.add_gridspec(2, 1, height_ratios=[2.2, 1.0])
         ax = fig.add_subplot(gs[0])
@@ -1117,6 +1118,9 @@ def draw_spectrum(fig: Figure, rr: RouteResult) -> None:
     plot_h = max(h_in - header - 0.06 - (0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.08) - gap_in, 0.5)
     _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.08, header + 0.06,
             hspace=gap_in / (plot_h / 2))
+
+
+SPLIT_MIN_IN = 3.0       # a spectrum figure at least this tall gets a route's emission split under it
 
 
 def spectrum_height_in(rr, base: float) -> float:

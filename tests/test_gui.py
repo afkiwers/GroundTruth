@@ -1846,7 +1846,8 @@ def test_the_heatmap_tab_scrolls_through_full_width_plots(app, frame):
     assert h.canvas.GetPosition().y < h.canvas3.GetPosition().y < h.canvas2.GetPosition().y
     # with its caption, as wrapped at the page's width
     assert h.canvas3.GetSize().height == h._px(section_height_in(h.board, h.current(), page_w / h._px(1.0)))
-    assert h.canvas2.GetSize().height == h._px(SPECTRUM_IN)
+    from groundtruth.report.plots import spectrum_height_in     # taller with a route's emission split under it
+    assert h.canvas2.GetSize().height == h._px(spectrum_height_in(h.current(), SPECTRUM_IN))
     assert h.page.GetVirtualSize().height > h.page.GetClientSize().height          # it scrolls
     side = h.fig3.axes[1]
     assert [t.get_text() for t in side.get_yticklabels()] == ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
