@@ -912,8 +912,10 @@ and P- findings below). The items it left open were closed on 2026-11-29 ("Open 
     guide: AC-powered ship equipment's CE101-2 / -3 (`ships` is the DC curve). Not confirmed (no copy of 461H was
     available): 461H's CE101-1 continued to 66 dBµA at 20 kHz (461G's slope continued gives 66.2), the "lesser of"
     relaxation and the space curve's label. Re-read once more on 2026-11-29 from the published 461G (figures
-    CE101-1, CE101-4, RE102-1 to -4 rendered from its PDF): every breakpoint the same. 461H is still not on the
-    public index (latest listed: 461G), so the three 461H points above stay unconfirmed.
+    CE101-1, CE101-4, RE102-1 to -4 rendered from its PDF): every breakpoint the same. The three 461H points then
+    confirmed from a copy of MIL-STD-461H (17 April 2026) published by a test lab (not on the DoD index yet):
+    Figure CE101-1 95 dBuA to 2.6 kHz, 66 dBuA at 20 kHz; its relaxation "the lesser of 20 log (I/3) or 35 dB";
+    Figure RE102-3's curve "Space and Helicopters (10 kHz to 18 GHz)". All as built in.
   - The help's menus, Results panels, Server section and the guides in full: two reviews (one per half, each with
     a Simulate on the reference board's copy). Fixed in the help: Simulate runs the ticked rows (it said every row);
     the Power integrity view's plots in their real order and its tiles named; every Results view kind listed; the
