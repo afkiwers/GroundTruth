@@ -1265,6 +1265,11 @@ def draw_section(fig: Figure, board: Board, rr) -> None:
         top.annotate("Σ", (1.0, total[-1]), xycoords=("axes fraction", "data"), xytext=(3, 0),
                      textcoords="offset points", va="center", fontsize=FS_TICK)
         top.axhline(100, color="#808080", lw=0.6, ls=":")
+        ru = getattr(rr, "return_under", None)
+        if ru and ru.get("low"):             # the return's lowest point away from the ends, under 70 % [A136]
+            top.plot([ru["s_mm"]], [ru["share"] * 100], marker="v", ms=8, color="#d62728", ls="none")
+            top.annotate(f"{ru['share'] * 100:.0f} %", (ru["s_mm"], ru["share"] * 100), xytext=(5, -3),
+                         textcoords="offset points", fontsize=FS_TICK, color="#d62728", va="top")
         top.set_ylim(min(-10.0, float(I.min()) * 100 - 5), max(110.0, float(total.max()) + 5))
         top.set_yticks([0, 100])                     # the unit on the labels: no axis label
         top.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g} %"))

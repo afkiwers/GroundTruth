@@ -1459,11 +1459,17 @@ bar in the middle of each plot that waits; it goes when the picture arrives.</p>
   same. <b>Click a grey or green bar</b> (opened from KiCad) to show that via or part in KiCad: selected, the view
   zoomed to it (as the Issues tab's <b>Zoom to it</b> and <b>Highlight its net</b> say); hovering over a bar names
   it. Where a green bar is drawn over a grey one, the click takes the green one.</li>
+<li><b>return under the route</b> (a signal path's tile): the return current's lowest share under the route (all
+  layers, within the cross-section's corridor) away from its ends, and where; amber under 70 %: the return has left
+  the route there (a slot or gap in its plane), marked ▼ on the cross-section's Σ line [A136]. The reports also list
+  the five harmonics closest to the limit.</li>
 <li><b>emission from</b> (a signal path's tile) and the bars under its spectrum: where along the route the radiating
   loop is: the loop moment at the worst harmonic split into 40 stretches from driver to receiver, each one's share
-  (an even share dotted); a stretch with more than twice an even share is named in red (a layer change, the
-  driver's or the receiver's end: its pin and the return beside it). A plain track over a plane spreads evenly; a
-  layer change without a stitching via close by stands out. The tile also says what a 2× slower edge gains at the
+  (an even share dotted); a run of stretches carrying clearly more than an even share is named in red (a layer
+  change, where the return leaves the route through a gap in its plane, the driver's or the receiver's end: its pin
+  and the return beside it). A plain track over a plane spreads evenly; a layer change without a stitching via close
+  by, or a one-sided gap under the route, stands out (a gap the return can go round on both sides adds nothing: its
+  two detours cancel). The tile also says what a 2× slower edge gains at the
   worst harmonic (about 6 dB when it lies above the edge's corner 1/(π t_r), nothing below it) [A135].</li>
 <li><b>line</b> (a signal path's tile): Z0 of its tracks (a range when they differ), the one-way delay from driver
   to receiver, and whether the line is <i>long for the edge</i> (its delay longer than a sixth of the rise time: a

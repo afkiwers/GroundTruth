@@ -631,6 +631,15 @@ def to_text(issues: list[Issue], routes: list = (), warnings: list[str] = (), co
                          f"{ln['eeff']:.2f}, delay {ln['t_d'] * 1e12:.0f} ps, "
                          + (f"long for the edge{gs}, {ln['gamma_load']:+.2f} at the receiver" if ln["long"]
                             else "short for the edge"))
+        if getattr(rr, "return_under", None):
+            ru = rr.return_under
+            lines.append(f"    return under the route: lowest {ru['share'] * 100:.0f} % at {ru['s_mm']:.1f} mm "
+                         f"(mean {ru['mean'] * 100:.0f} %)" + (" — the return leaves the route there" if ru["low"]
+                                                               else ""))
+        judged = sorted((r for r in rr.emissions if r.get("margin_db") is not None), key=lambda r: r["margin_db"])
+        if judged:
+            lines.append("    worst harmonics: " + ", ".join(f"{r['f'] / 1e6:.4g} MHz {r['margin_db']:+.1f} dB"
+                                                             for r in judged[:5]))
         if getattr(rr, "emission_split", None):
             lines.append(f"    emission from: {split_line(rr.emission_split)}")
         for x in getattr(rr, "edges", ()) or ():

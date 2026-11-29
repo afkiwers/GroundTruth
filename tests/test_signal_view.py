@@ -142,7 +142,12 @@ def test_the_moment_split_adds_up_and_finds_the_layer_change(tmp_path):
         at[dist] = sum(v for v, a, b in zip(sp["share"], e[:-1], e[1:]) if a < 16.0 and b > 14.0)
         assert sp["check"] < 0.05                     # screened planes' faces at their layer's height
     assert at[8.0] > at[0.8] + 0.05
-    assert any("layer change" in t["what"] for t in sp["top"])
+    assert any("layer change F.Cu→B.Cu" in t["what"] for t in sp["top"])
+    # a one-sided slot (the return can only go round its lower end) is found where the return leaves the route
+    (tmp_path / "slot").mkdir()
+    board, sc, _ = make(tmp_path / "slot", microstrip_board(slot=(19.5, 6, 20.5, 21)), "slot")
+    top = simulate(board, sc.config).routes[0].emission_split["top"]
+    assert top and "return leaves the route" in top[0]["what"] and top[0]["s0"] < 15.0 < top[0]["s1"]
 
 
 def test_a_slower_edge_gains_six_db_above_its_corner():
@@ -153,3 +158,20 @@ def test_a_slower_edge_gains_six_db_above_its_corner():
     assert hi["gain_db"] == pytest.approx(20 * math.log10(2), abs=1e-9) and hi["worst_db"] == pytest.approx(3 + 6.0206)
     lo = edge_gain_db([{"f": 10e6, "margin_db": 3.0}], 1e-9)
     assert lo["gain_db"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_return_under_the_route_finds_a_slot(tmp_path):
+    """[A136] A microstrip over a plane with a 1 × 12 mm slot across it at 15 mm along the route: the return under the
+    route falls to about 0 there (it goes round the slot, outside the ±5 mm corridor) and is flagged; over a whole
+    plane it is what a return spreading as 1/(1 + (x/h)²) leaves within ±5 mm at h = 1.51 mm [Johnson 1993]:
+    (2/π)·atan(5/1.51) = 81 %, and is not flagged."""
+    from boardgen import microstrip_board
+    from conftest import make
+    from groundtruth.analysis.simulate import simulate
+    board, sc, _ = make(tmp_path, microstrip_board(slot=(19.5, 4, 20.5, 16)), "slot")
+    ru = simulate(board, sc.config).routes[0].return_under
+    assert ru["low"] and ru["share"] < 0.1 and 14.0 < ru["s_mm"] < 16.0
+    (tmp_path / "solid").mkdir()
+    board, sc, _ = make(tmp_path / "solid", microstrip_board(), "solid")
+    ru = simulate(board, sc.config).routes[0].return_under
+    assert not ru["low"] and ru["share"] == pytest.approx(2 / math.pi * math.atan(5 / 1.51), abs=0.05)

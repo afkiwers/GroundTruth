@@ -918,6 +918,13 @@ def _net(board, rr, issues, warn, figs, view3d) -> str:
                     f"{path['i_mean_ma']:.3g} mA, at the receivers {path['v_end_v']:.3g} V (per harmonic)</p>"
                     + _table(["Stretch / part", "What", "#|Z|", "#Length (mm)"], rows, sort=False))
     from .plots import spectrum_height_in
+    judged = sorted((r for r in rr.emissions if r.get("margin_db") is not None), key=lambda r: r["margin_db"])
+    if judged:                              # the five harmonics closest to the limit
+        body.append("<h4>The harmonics closest to the limit</h4>" + _table(
+            ["#Frequency", "#Estimate", "#Limit", "#Margin"],
+            ["<tr>" + "".join(f"<td>{x}</td>" for x in (f"{r['f'] / 1e6:.4g} MHz", f"{r['e_dbuv']:.1f} dBµV/m",
+                                                         f"{r['limit_dbuv']:.1f} dBµV/m", f"{r['margin_db']:+.1f} dB"))
+             + "</tr>" for r in judged[:5]], sort=False))
     body.append(_img(figs.png(f"{rr.net} spectrum", draw_spectrum, rr, size=(9.5, spectrum_height_in(rr, 3.4))),
                      f"{rr.net}: radiated estimate per harmonic against the limit"))
     body.append(_responses(rr.net, getattr(rr, "responses", ()), figs))

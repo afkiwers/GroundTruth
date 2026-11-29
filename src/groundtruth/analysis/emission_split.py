@@ -30,8 +30,12 @@ def moment_pieces(stack, trace: list, sol) -> tuple[np.ndarray, np.ndarray]:
     rs, idl = [], []
     for s in trace:
         a, b = np.asarray(s.a, float), np.asarray(s.b, float)
-        rs.append(0.5 * (a + b))
-        idl.append(s.i * (b - a))
+        # a long segment in pieces of a cell each: whole, a 15 mm track sat in the one stretch of its midpoint
+        n = max(int(math.ceil(float(np.linalg.norm(b - a)) / d)), 1)
+        for t in range(n):
+            pa, pb = a + (b - a) * t / n, a + (b - a) * (t + 1) / n
+            rs.append(0.5 * (pa + pb))
+            idl.append(s.i * (pb - pa))
     n_layers = sol.I_x.shape[0]
     # a screened plane's lower-face sheets (index ≥ the layers', PlaneStack._faces) are left out: I_x / I_y hold each
     # layer's whole current, both faces added, taken here at the layer's height (the faces are ±t/2 from it: a
@@ -119,49 +123,65 @@ def split_moment(stack, trace: list, sol, origin_mm: tuple, route_xy: list, bins
         return None
     s = stations(xy_mm, poly)
     length = float(np.sum(np.hypot(*np.diff(poly, axis=0).T)))
-    # each piece about its own nearest point p on the route (at the board's surface, z = 0): the local loop there.
-    # With one origin for all, half of an even loop's moment sat in its end risers (½ ∮ r × dl splits a closed
-    # loop's area between its two directions about any one point), so a plain trace read 26 % at each end. The
-    # local parts add up to the moment less Σ ½ p × I·dl (the remainder, half of an even loop's), which is spread
-    # in proportion to them [A135].
+    # Each piece's part of m, by a decomposition that is exact for a closed current and needs no single origin
+    # [A135]: m_x = −∫ z·J_y and m_y = ∫ z·J_x (from ½∫(r × J) with ∫ x·J_z = −∫ z·J_x for a closed loop): a
+    # vertical loop's area sits with its horizontal currents, a trace at height h over its return giving h·I·dl
+    # right there and the vertical pieces nothing (one origin for all put half of an even loop in its end risers:
+    # 26 % at each end of a plain trace). m_z = ½∫((x − p_x)·J_y − (y − p_y)·J_x) about each piece's own point p on
+    # the route: a detour's two legs land at the same place along it (with one origin they cancelled across
+    # stretches, and with r − p for every component the legs, parallel to r − p, carried nothing). Only m_z leaves
+    # a remainder, ½ Σ (p_x·I_y − p_y·I_x), small where the return stays near the route; it is spread in proportion.
     p_xy = _points_at(poly, s)
-    p = np.column_stack([(p_xy[:, 0] - origin_mm[0]) * 1e-3, (p_xy[:, 1] - origin_mm[1]) * 1e-3, np.zeros(len(s))])
-    dm = 0.5 * np.cross(r - p, idl)
+    p = np.column_stack([(p_xy[:, 0] - origin_mm[0]) * 1e-3, (p_xy[:, 1] - origin_mm[1]) * 1e-3])
+    z = r[:, 2]
+    dm = np.zeros_like(idl)
+    dm[:, 0] = -z * idl[:, 1]
+    dm[:, 1] = z * idl[:, 0]
+    dm[:, 2] = 0.5 * ((r[:, 0] - p[:, 0]) * idl[:, 1] - (r[:, 1] - p[:, 1]) * idl[:, 0])
     edges = np.linspace(0.0, length, bins + 1)
     k = np.clip(np.searchsorted(edges, s, side="right") - 1, 0, bins - 1)
     share = np.zeros(bins)
-    proj = np.real(dm @ np.conj(m)) / norm2                # each piece's local moment projected on the total
+    proj = np.real(dm @ np.conj(m)) / norm2                # each piece's part projected on the total
     np.add.at(share, k, proj)
     local = float(share.sum())
-    if local <= 0.05:                                       # no local loop to speak of: no split
+    if local <= 0.5:                                        # most of it unplaced: no split rather than a guess
         return None
     share = share / local
     return {"edges_mm": edges.tolist(), "share": share.tolist(), "m_abs": float(math.sqrt(norm2)),
             "check": check, "length_mm": length, "local": local}
 
 
+RUN_OVER = 1.1                 # a stretch (smoothed over 3) over this many times an even share: in a run
+RUN_EXCESS = 0.04              # ... named when the run carries this much more than an even spread would
+
+
 def top_stretches(split: dict, features: list, n: int = TOP) -> list[dict]:
-    """The stretches whose shares stand out (over twice an even share), largest first, neighbouring ones merged:
-    [{"s0", "s1", "share", "what"}], what naming
-    a feature within the stretch (features: [(s_mm, text)], e.g. a layer change) or "the track"."""
+    """The runs of neighbouring stretches that stand out: each over RUN_OVER times an even share, together carrying
+    RUN_EXCESS more of the moment than an even spread would (a defect shows as a hump over several stretches: the
+    return spreading round it), largest first: [{"s0", "s1", "share", "what"}], what naming a feature within the run
+    (features: [(s_mm, text)], a layer change, the driver's or receiver's end) or "the track"."""
     e, sh = np.asarray(split["edges_mm"]), np.asarray(split["share"])
-    order = np.argsort(-sh)
-    out: list[dict] = []
-    stand_out = 2.0 / len(sh)                          # twice an even share: an even loop names nothing
-    for k in order:
-        if sh[k] <= stand_out or len(out) >= n:
-            break
-        s0, s1 = float(e[k]), float(e[k + 1])
-        prev = next((o for o in out if abs(o["s1"] - s0) < 1e-9 or abs(o["s0"] - s1) < 1e-9), None)
-        if prev is not None:                               # merge with a neighbour already named
-            prev["s0"], prev["s1"] = min(prev["s0"], s0), max(prev["s1"], s1)
-            prev["share"] += float(sh[k])
+    even = 1.0 / len(sh)
+    # the runs on the shares smoothed over 3 stretches (a hump's single stretches dip below the line and broke it)
+    smooth = np.convolve(np.pad(sh, 1, mode="edge"), np.ones(3) / 3, mode="valid")
+    runs, cur = [], []
+    for k, v in enumerate(smooth):
+        if v > RUN_OVER * even:
+            cur.append(k)
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    out = []
+    for run in runs:
+        total = float(sum(sh[k] for k in run))
+        if total - even * len(run) < RUN_EXCESS:
             continue
-        out.append({"s0": s0, "s1": s1, "share": float(sh[k])})
-    for o in out:
-        near = [t for s, t in features if o["s0"] - 1.0 <= s <= o["s1"] + 1.0]
-        o["what"] = near[0] if near else "the track"
-    return sorted(out, key=lambda o: -o["share"])
+        s0, s1 = float(e[run[0]]), float(e[run[-1] + 1])
+        near = [t for s, t in features if s0 - 1.0 <= s <= s1 + 1.0]
+        out.append({"s0": s0, "s1": s1, "share": total, "what": near[0] if near else "the track"})
+    return sorted(out, key=lambda o: -o["share"])[:n]
 
 
 def edge_gain_db(rows: list, t_r: float, factor: float = 2.0) -> Optional[dict]:

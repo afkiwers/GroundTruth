@@ -754,6 +754,7 @@ class ResultsPanel(wx.Panel):
         self.rules = None                      # the settings' rules: the tiles' colours (set_rules)
         self.tiles = wx.Panel(self)             # KPI tiles (ui/kpi.py), rebuilt per view
         self.tiles.SetSizer(wx.WrapSizer(wx.HORIZONTAL))
+        self.tiles.Bind(wx.EVT_SIZE, self._tiles_resized)
         self.metrics = wx.StaticText(self, label="Run the simulation to see the return current.")
         self.stale = ""             # why the views shown are out of date (MainFrame._stale_reason), or ""
         self.metrics.SetName("muted")
@@ -852,6 +853,38 @@ class ResultsPanel(wx.Panel):
         self.readout.SetLabel("H(s) copied: plain text and LaTeX" if copy_text(text) else
                               "the clipboard is busy: try again")
 
+    def _fit_tiles(self) -> bool:
+        """The tiles panel as tall as its rows: a WrapSizer reports one row's height until it knows its width, so the
+        tiles past the first row were cut off (a signal path's last tiles, on a route with ten of them). True when
+        the height changed."""
+        width = self.tiles.GetSize().width
+        tiles = [t for t in self.tiles.GetChildren() if isinstance(t, theme.Tile)]
+        if width <= 0 or not tiles:
+            return False
+        # the rows the WrapSizer will make: the tiles' widths (with their 3 px borders) laid out at this width
+        # (its CalcMin does not take the width into account in wxPython, InformFirstDirection or not)
+        rows, used, row_h, h = 1, 0, 0, 0
+        for t in tiles:
+            w_t, h_t = t.GetBestSize()
+            w_t, h_t = w_t + 6, h_t + 6
+            if used and used + w_t > width:
+                rows += 1
+                h += row_h
+                used, row_h = 0, 0
+            used += w_t
+            row_h = max(row_h, h_t)
+        h += row_h
+        if h != self.tiles.GetMinSize().height:
+            self.tiles.SetMinSize((-1, h))
+            return True
+        return False
+
+    def _tiles_resized(self, event):
+        """The window's width changed: the tiles may wrap into more or fewer rows."""
+        event.Skip()
+        if self._fit_tiles():
+            wx.CallAfter(lambda: self and self.Layout())
+
     def _show_tiles(self, rr):
         """The view's KPI tiles. The tiles already there show the new figures (Tile.update); only missing ones are
         made and extra ones destroyed: making them all again for every view blocked the window 210-360 ms after
@@ -878,7 +911,7 @@ class ResultsPanel(wx.Panel):
                     tile.set_click(self.focus_busiest if tile.title == "busiest via" else
                                    self.focus_hot if hot and tile.title in DENSITY_TILES else None)
             self.tiles.SetToolTip(self._metrics(rr))
-            if resized:
+            if self._fit_tiles() or resized:
                 self.Layout()
         finally:
             self.tiles.Thaw()

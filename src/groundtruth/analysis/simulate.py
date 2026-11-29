@@ -151,6 +151,8 @@ class RouteResult:
     # where the radiating loop is (emission_split.split_moment at the worst harmonic's nearest fine solve): the
     # stretches' shares along the route, the largest named, and what a 2x slower edge gains [A135]
     emission_split: Optional[dict] = None
+    # the return under the route along it (return_under): its lowest share away from the ends and where [A136]
+    return_under: Optional[dict] = None
     limit_name: str = ""                      # the radiated limit the emissions are judged against, in words
     limit_spec: object = None                 # and that limit itself (a CISPR 32 class, or emi.RadiatedLimit): the plot
     worst: Optional[dict] = None
@@ -3222,6 +3224,43 @@ def line_properties(res, spec, config) -> Optional[dict]:
             "t_d_path": sum(x["t_d"] for x in segs), "segments": len(segs)}
 
 
+def layer_changes(sec: Optional[dict]) -> list[tuple]:
+    """The signal's layer changes along the route from its cross-section's via pieces (analysis/section.py lists a
+    via's barrel piece by piece: F.Cu→In1.Cu, In1.Cu→In2.Cu, In2.Cu→B.Cu at one position): one (s_mm, from, to) per
+    position, from the first piece's top layer to the last piece's bottom one."""
+    by_s: dict = {}
+    for s, a, b in (sec or {}).get("vias", ()):
+        key = round(float(s), 3)
+        by_s.setdefault(key, []).append((a, b))
+    return [(s, pieces[0][0], pieces[-1][1]) for s, pieces in sorted(by_s.items())]
+
+
+RETURN_LOW = 0.70             # the return under the route below this share somewhere: said so (tile, section) [A136]
+
+
+def return_under(sec: Optional[dict]) -> Optional[dict]:
+    """The return current under the route along it, from its cross-section (analysis/section.py: the return crossing
+    each cut within the corridor, per layer, in phase with the signal): the share at each station (all layers
+    added), its lowest away from the route's ends (within max(1 mm, 5 % of the length) of an end the ICs' own pins
+    and return vias carry it, a step the section shows but that is not a gap), where, and the layer changes near it
+    [A136]. {"s_mm", "share", "low" (below RETURN_LOW), "mean", "near" (the nearest layer change, or None)}."""
+    if not sec or not len(sec.get("s_mm", ())):
+        return None
+    s = np.asarray(sec["s_mm"], float)
+    total = np.asarray(sec["I"]).real.sum(axis=0)
+    length = float(sec.get("length_mm") or (s[-1] if len(s) else 0.0))
+    end = max(1.0, 0.05 * length)
+    inner = (s > end) & (s < length - end)
+    if not inner.any():
+        return None
+    k = int(np.argmin(np.where(inner, total, np.inf)))
+    vias = [(abs(v[0] - s[k]), v) for v in layer_changes(sec)]
+    near = min(vias)[1] if vias else None
+    return {"s_mm": float(s[k]), "share": float(total[k]), "low": bool(total[k] < RETURN_LOW),
+            "mean": float(np.mean(total[inner])),
+            "near": {"s_mm": near[0], "from": near[1], "to": near[2]} if near is not None else None}
+
+
 def emission_split_of(setup, res) -> Optional[dict]:
     """The route's radiating moment split along it (emission_split.split_moment) at the fine model's solve nearest the
     worst harmonic, its largest stretches named by the layer changes there, and the gain of a 2x slower edge
@@ -3238,10 +3277,15 @@ def emission_split_of(setup, res) -> Optional[dict]:
         sp = None
     if sp is None:
         return None
-    feats = [(s, f"the layer change {a}→{b}") for s, a, b in (res.section or {}).get("vias", ())]
+    feats = [(s, f"the layer change {a}→{b}") for s, a, b in layer_changes(res.section)]
+    ru = return_under(res.section)
+    if ru and ru["low"]:                  # where the return leaves the route (a slot or gap under it) [A136]
+        feats.insert(0, (ru["s_mm"], "where the return leaves the route (a gap in its plane)"))
     feats += [(0.0, "the driver's end (its pin and return)"), (sp["length_mm"], "the receiver's end (its pin and "
                                                                                  "return)")]
-    sp.update(f=f, top=top_stretches(sp, feats), slower=edge_gain_db(res.emissions, setup.spec.rise_time))
+    # the edge that shapes the spectrum's top: the faster of rise and fall (simulate._signal_harmonics' edge)
+    edge = min(setup.spec.rise_time, setup.spec.fall_time or setup.spec.rise_time)
+    sp.update(f=f, top=top_stretches(sp, feats), slower=edge_gain_db(res.emissions, edge))
     return sp
 
 
@@ -3424,6 +3468,7 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     res.reference_layer = names[int(np.argmax(share))]
     res.section = route_section(rep, setup.fine.build, route, own, corridor_mm(setup.h_mm))
     res.emission_split = emission_split_of(setup, res)      # after the section: it names its layer changes
+    res.return_under = return_under(res.section)
     pins = [setup.drv_ret.position, setup.rcv_ret.position]
     res.transfers = transfers(setup.fine.build, setup.fine.exc.stack, rep, route, pins, own)
     if setup.cavity is not None:

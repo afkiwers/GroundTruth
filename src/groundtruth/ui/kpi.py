@@ -362,10 +362,28 @@ def _route(rr, rules) -> list[Kpi]:
         m = rr.worst["margin_db"]
         out.append(("radiated margin", f"{m:+.1f} dB", f"@ {rr.worst['f'] / 1e6:.4g} MHz",
                     _margin_status(m, warn_db), "worst harmonic against the radiated limit (negative: over)"))
+    out += _return_tiles(rr)
     out += _split_tiles(rr)
     out += _line_tiles(rr)
     out += _receiver_tiles(rr, rules)
     return out
+
+
+def _return_tiles(rr) -> list[Kpi]:
+    """A signal route's return under it (RouteResult.return_under [A136]): its lowest share away from the ends, where,
+    and the layer change near it; amber under 70 %."""
+    ru = getattr(rr, "return_under", None)
+    if not ru:
+        return []
+    near = ru.get("near")
+    at = f"at {ru['s_mm']:.1f} mm" + (f", {abs(near['s_mm'] - ru['s_mm']):.1f} mm from the layer change "
+                                      f"{near['from']}→{near['to']}" if near and abs(near["s_mm"] - ru["s_mm"]) < 5
+                                      else "")
+    tip = ("the return current under the route (all layers, within the cross-section's corridor, in phase with the "
+           f"signal), its lowest share away from the route's ends: {ru['share'] * 100:.0f} % {at}; along the route "
+           f"on average {ru['mean'] * 100:.0f} %. Under 70 % the return has left the route there (a gap or slot in its "
+           "plane, a layer change without a stitching via close by): the cross-section below marks it")
+    return [("return under the route", f"{ru['share'] * 100:.0f} % lowest", at, "warn" if ru["low"] else "ok", tip)]
 
 
 def _split_tiles(rr) -> list[Kpi]:
@@ -377,6 +395,7 @@ def _split_tiles(rr) -> list[Kpi]:
         return []
     top = sp.get("top") or []
     value = f"{top[0]['share'] * 100:.0f} % {top[0]['what']}" if top else "spread along the route"
+    value += f" @ {sp['f'] / 1e6:.4g} MHz"
     sl = sp.get("slower")
     sub = (f"a 2x slower edge: {sl['gain_db']:+.1f} dB" if sl and sl["gain_db"] >= 0.5 else
            "a slower edge gains little (the worst harmonic is below its corner)" if sl else "")

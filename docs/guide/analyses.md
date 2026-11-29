@@ -14,11 +14,17 @@ A class II ceramic (X7R, X5R …) loses capacitance as the DC voltage across it 
 
 ## A signal at its receiver
 
+**The return under the route.** From the cross-section, each signal path's lowest return share under the route
+away from its ends (`return_under` in the JSON, [A136]); under 70 % (a slot or gap in its plane) the tile is amber
+and the cross-section marks the spot. On a microstrip over a slotted plane: 0 % at the slot, 97 % elsewhere. The
+console and HTML reports list the five harmonics closest to the limit.
+
 **Where the emission comes from.** Each signal path's view splits its loop moment at the worst harmonic into 40
-stretches along the route (`emission_split` in the JSON, [A135]), names any stretch over twice an even share (a
-layer change, the driver's or receiver's end), and says what a 2× slower edge would gain at the worst harmonic
-(the trapezoid envelope: 6 dB above its corner 1/(π t_r)). A layer change on a 4-layer board with its stitching via
-8 mm away: 29 % from the layer change (16 % with it at 0.8 mm); a plain trace: 2.5 % per stretch.
+stretches along the route (`emission_split` in the JSON, [A135]), names a run of stretches carrying clearly more
+than an even share (a layer change, where the return leaves the route, the driver's or receiver's end), and says
+what a 2× slower edge would gain at the worst harmonic (the trapezoid envelope: 6 dB above its corner 1/(π t_r)).
+Test boards: a plain trace 2.5 % per stretch; a one-sided slot in its plane 26 % where the return leaves the route;
+a layer change with its stitching via 8 mm away 23 % there (nothing at 0.8 mm).
 
 **The line.** Each signal path's tile and report give its line (`line` in the JSON, [A134]): length, Z0 (a range
 over its stretches), εeff, the one-way delay, and whether it is long for the edge (t_d > t_r/6: a transmission
