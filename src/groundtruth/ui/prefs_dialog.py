@@ -21,7 +21,7 @@ THREADS = (FROM_FILE, "auto", "1", "2", "4", "8", "16", "32")
 GPU = (FROM_FILE, "auto", "on", "off")
 SPARSE = (FROM_FILE, "auto", "superlu", "pardiso", "accelerate")     # solver/sparse.py's backends
 # a plane between two others as two face sheets (analysis.plane_screening, peec.PlaneStack._faces [A92]): right at high
-# frequency, about 3.5x the board-wide solve time on a multi-layer board; off unless the settings file or this say on
+# frequency, about 1.1x the board-wide solve time on a multi-layer board [A94]; on unless the settings file or this say off
 PLANE_SCREENING = (FROM_FILE, "off", "on")
 QUALITY = (FROM_FILE, "draft", "normal", "fine")
 # the electro-thermal coupling (analysis/electrothermal.py): on or off, its most rounds and its tolerance, each from the
@@ -401,7 +401,7 @@ class PreferencesDialog(wx.Dialog):
             "a plane with other planes on both sides (ground / power / ground) as two face sheets, so it screens one "
             "side from the other at high frequency: right where one sheet per layer reads 7-27 % off, but a "
             "board-wide solve on a multi-layer board takes about 1.1 times as long. Off: the one sheet per layer "
-            "(fast). From the settings file: its analysis.plane_screening (off when not set); the command line's "
+            "(a little faster). From the settings file: its analysis.plane_screening (on when not set); the command line's "
             "--plane-screening replaces it too. Press (i) for the help.")
         # "Use all cores": opt-in, with an info button on what it costs (the user: "make it an opt-in 'use all
         # cores' setting. and add an info icon to explain its potential issues")

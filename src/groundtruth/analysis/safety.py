@@ -264,8 +264,8 @@ SERIES_MAX_OHM = 10.0           # a resistor up to this joins two nets at (nearl
 def _through_series_parts(board: Board, config, out: dict, skip: set = frozenset()):
     """Nets joined by a series part with (nearly) no drop take the voltage of a known net they reach: shorts, 0R
     and resistors up to SERIES_MAX_OHM (current shunts, a surge stopper's pass FET modelled as one), inductors and
-    ferrites. refboard's V_SUPPLY (+VDC through the surge stopper Q45) and its current-sense amplifiers'
-    supply nets (+VDC through milliohm shunts) were taken as unknown, 0 V, next to +VDC: false clearance errors.
+    ferrites. refboard's V_SUPPLY (+VBUS through the surge stopper Q45) and its current-sense amplifiers'
+    supply nets (+VBUS through milliohm shunts) were taken as unknown, 0 V, next to +VBUS: false clearance errors.
     `skip`: the power stages' own inductors (a switch node's peak is not its output's voltage)."""
     from .detect import GATE_FN, KELVIN_FN
     parent: dict[str, str] = {}
@@ -412,7 +412,7 @@ def check_clearances(board: Board, copper, model: Volts, safety, add: Add) -> in
         external = layer in EXTERNAL
         exposed = None                  # the solder mask's openings on this layer, made at its first close pair
         # sorted: nets_on is a set, whose order differs between processes; the pairs (and which net of a pair
-        # leads the issue) must not (one board named +VDC and SW2's pair either way round between two runs)
+        # leads the issue) must not (one board named +VBUS and SW2's pair either way round between two runs)
         nets = sorted(n for n in copper.nets_on(layer) if n)
         hot = [n for n in nets if n in volts and volts[n][0] > CHECK_FROM_V]
         if not hot:
@@ -440,7 +440,7 @@ def check_clearances(board: Board, copper, model: Volts, safety, add: Add) -> in
                 d = ga.distance(gb)
                 if d >= most - 1e-6:
                     continue
-                # a part's own pins are spaced and rated by its maker (an EPC2306's interleaved drain and source,
+                # a part's own pins are spaced and rated by its maker (a GaN FET's interleaved drain and source,
                 # a controller's 0.5 mm pitch): its pads against each other don't count, a track against them does.
                 # Into names of their own: `ga` is a's whole copper for every other net b (overwriting it here took
                 # one part's pads out of a for the nets after it, so a pair could be missed depending on the order)

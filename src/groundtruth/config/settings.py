@@ -458,10 +458,10 @@ class AnalysisSettings:
     ground_reflection: bool = True
     planes: str = "auto"                  # auto = every plane layer in the region, nearest = one plane only
     plane_capacitance: bool = True        # displacement current / cavity resonance between facing planes
-    plane_screening: bool = False         # a plane between two others as two face sheets, so it screens one side from
+    plane_screening: bool = True          # a plane between two others as two face sheets, so it screens one side from
                                           # the other at high frequency (peec.PlaneStack._faces [A92]): right to
                                           # 0.1-0.7 % where the one sheet per layer is 7-27 % off, and a board-wide
-                                          # solve on a multi-layer board takes about 1.1x as long [A94] (off: the default);
+                                          # solve on a multi-layer board takes about 1.1x as long [A94] (on: the default since 2026-11-29);
                                           # Preferences "Plane screening" and --plane-screening replace it per run
     cavity_max_nodes: int = 40_000        # grid budget of the board-wide plane-capacitance model
     max_solves: int = 10                  # harmonics solved per route (initial + adaptive refinement)
@@ -1397,7 +1397,7 @@ def config_from_data(data: Any) -> Config:
             ground_reflection=bool(a.get("ground_reflection", True)),
             planes=str(a.get("planes", "auto")),
             plane_capacitance=bool(a.get("plane_capacitance", True)),
-            plane_screening=_switch(a.get("plane_screening"), "analysis.plane_screening", errors),
+            plane_screening=_switch(a.get("plane_screening"), "analysis.plane_screening", errors, default=True),
             cavity_max_nodes=int(a.get("cavity_max_nodes", 40_000)),
             max_solves=int(a.get("max_solves", 10)),
             max_frequency=None if str(a.get("max_frequency", "auto")).lower() == "auto"
@@ -1870,7 +1870,7 @@ class SettingsFile:
         doc["reference_nets"].fa.set_flow_style()
         doc["analysis"] = CommentedMap(grid_mm="auto", margin_mm=10.0, solve_points=4, limit_class="B",
                                        distance_m="auto", ground_reflection=True,
-                                       planes="auto", plane_capacitance=True, plane_screening=False,
+                                       planes="auto", plane_capacitance=True, plane_screening=True,
                                        cavity_max_nodes=40000, max_solves=10, max_frequency="auto",
                                        driver_ohms=25.0, load_pf=5.0, threads="auto", gpu="auto", conducted="cispr32",
                                        conducted_class="B", via_plating_um=25.0)

@@ -120,7 +120,7 @@ def _own_stretch(pieces: list, s: np.ndarray, u: np.ndarray, x: np.ndarray, y: n
     """Which points of each cut belong to its own stretch of the route (stations × samples, bool): those nearer to
     the route around the station than to any other part of it. Where the route folds back (a hairpin, a meander),
     a full-width cut would also cross the other leg, whose return flows the other way, and the two cancel (the
-    user's SW_CLK on refboard: nothing on any layer 1.3-2.4 mm along it); so each cut ends halfway to the other leg
+    user's DBG_CLK on refboard: nothing on any layer 1.3-2.4 mm along it); so each cut ends halfway to the other leg
     (a Voronoi split of the plane between the route's stretches [A63]). On a straight route every point is kept:
     its nearest route point is the station itself, or near a bend at most |u| along the route from it."""
     from scipy.spatial import cKDTree

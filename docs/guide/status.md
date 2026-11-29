@@ -5,7 +5,7 @@ What is done and what is planned. Back to the [README](../../README.md).
 - **Done (November 2026):**
   - vias and through-hole pins join the planes as weights over the nodes round the barrel, so a result no longer jumps
     when a via gains a joint [A95];
-  - plane screening: a plane between two others as one current sheet per face, off by default (Preferences,
+  - plane screening: a plane between two others as one current sheet per face, on by default since 2026-11-29 (Preferences,
     `analysis.plane_screening`, `--plane-screening`) [A92, A93, A94];
   - the plugin window stays responsive while a view is drawn: no figure is drawn inside a paint, a "Drawing…" card shows
     while a view renders, the tab strip is cached, and the run statistics no longer stall Windows;

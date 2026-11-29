@@ -10,7 +10,7 @@ analysis: {grid_mm: auto, margin_mm: 10, solve_points: 4, limit_class: B, distan
            planes: auto,                         # auto = all plane layers in the region, nearest = one plane only
            max_nodes: 100000,                    # grid budget of each route model
            plane_capacitance: true,              # board-wide model with plane-pair capacitance from the stackup
-           plane_screening: false,               # a plane between two others as two face sheets (true: right at high
+           plane_screening: true,                # a plane between two others as two face sheets (true: right at high
                                                  # frequency, ~1.1x the board-wide solve time on a multi-layer board)
            cavity_max_nodes: 40000,              # its grid budget (raise for big boards; cost grows ~linearly)
            max_solves: 10,                       # harmonics solved per route (initial + refinement)
@@ -26,7 +26,7 @@ nets:                                            # nets to analyse: typed in, or
      driver_nh: 1.5, driver_pf: 3, load_ohms: 50, through: [C12]}   # a path through an AC-coupling C12
   - {name: /MCU/SPI_MISO, driver: U54.2, receivers: [U53.13], freq: 10MHz, rise_time: 2ns, amplitude_v: 3.3,
      source: auto, reviewed: false, class: SPI data}   # suggestion, not yet confirmed
-  - {name: /MCU/SW_CLK, driver: J41.4, receivers: [U53.28], freq: 10MHz, rise_time: 3ns,
+  - {name: /MCU/DBG_CLK, driver: J41.4, receivers: [U53.28], freq: 10MHz, rise_time: 3ns,
      enabled: false}                             # switched off: kept, but not analysed (the tick box in the plugin)
 components:                                      # one line per part, pre-filled with a suggested model
   R12: {value: 0R, footprint: R_0402_1005Metric, model: short}
@@ -91,7 +91,7 @@ thermal and what-if keys are in [power.md](power.md) and [plugin.md](plugin.md#f
 | `analysis.max_solves` | 10 | Harmonics solved per route in all (the first ones plus refinement near the limit). |
 | `analysis.max_nodes` | 100000 | Grid budget of each route or power-stage model. |
 | `analysis.plane_capacitance` | true | The board-wide model with plane-pair capacitance (displacement current, plane resonances). |
-| `analysis.plane_screening` | false | A plane with other planes on both sides (ground / power / ground) as two face sheets, so it screens one side from the other at high frequency: within 1 % of the exact slab result where one sheet per layer reads 7-27 % off. A board-wide solve on a multi-layer board takes about 1.1 times as long (a six-layer board's clock net: 138 s off, 155 s on; 3.5 times before 2026-11-06). Two-layer boards and the DC models are unchanged. The plugin's Preferences (**Plane screening**, with an (i) button that opens the help) and `groundtruth simulate --plane-screening on\|off` replace it for one computer or one run. |
+| `analysis.plane_screening` | true | A plane with other planes on both sides (ground / power / ground) as two face sheets, so it screens one side from the other at high frequency: within 1 % of the exact slab result where one sheet per layer reads 7-27 % off. A board-wide solve on a multi-layer board takes about 1.1 times as long (a six-layer board's clock net: 138 s off, 155 s on; 3.5 times before 2026-11-06). Two-layer boards and the DC models are unchanged. The plugin's Preferences (**Plane screening**, with an (i) button that opens the help) and `groundtruth simulate --plane-screening on\|off` replace it for one computer or one run. |
 | `analysis.cavity_max_nodes` | 40000 | Grid budget of that board-wide model (raise it for big boards; the cost grows about linearly). |
 | `analysis.planes` | `auto` | `auto`: every plane layer in the region; `nearest`: one plane only. |
 | `analysis.limit_class` | `B` | CISPR 32 class `A` or `B` for the radiated estimate. |
@@ -231,7 +231,7 @@ a warning; `off` drops the check's issues entirely. `--fail-on` then decides whi
 ## Finding the nets to analyse
 
 `groundtruth detect board.kicad_pcb` (or **Detect…** on the plugin's Signal paths tab) suggests nets with their driver, receivers and default timing:
-- **Signal class** comes from the net name and the schematic pin names, for example SPI clock (20 MHz / 2 ns), RMII (50 MHz / 1 ns), USB, SDIO/QSPI, debug clocks, crystals and switching nodes. A net with no class gets 10 MHz / 2 ns, unless an op-amp with a `Slew Rate` or `GBW` / `Bandwidth` field drives it (its output on the driver's net): then the fastest full 3.3 V swing that op-amp can make, edge max(0.8·3.3 V / SR, 0.35 / BW) and frequency min(10 MHz, BW, SR / (π·3.3 V)). refboard's U41 (TLV6001, 0.5 V/µs) gives Net-(U41--) 5.28 µs at 48.2 kHz instead of GHz content on a current-sense signal.
+- **Signal class** comes from the net name and the schematic pin names, for example SPI clock (20 MHz / 2 ns), RMII (50 MHz / 1 ns), USB, SDIO/QSPI, debug clocks, crystals and switching nodes. A net with no class gets 10 MHz / 2 ns, unless an op-amp with a `Slew Rate` or `GBW` / `Bandwidth` field drives it (its output on the driver's net): then the fastest full 3.3 V swing that op-amp can make, edge max(0.8·3.3 V / SR, 0.35 / BW) and frequency min(10 MHz, BW, SR / (π·3.3 V)). refboard's U41 (op-amp, 0.5 V/µs) gives Net-(U41--) 5.28 µs at 48.2 kHz instead of GHz content on a current-sense signal.
 - **Driver** comes from the schematic pin types: an output beats a bidirectional pin, which beats a connector/passive pin, which beats an input.
 - **Series parts:** suggestions follow 0R/termination resistors and ferrites, so a series-terminated line is one net.
 - **Excluded:** power nets.

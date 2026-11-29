@@ -228,14 +228,14 @@ only: tracks on the plane layer cut slots, they don't form a plane. Checks:
   high frequency zd' → k/σ and each face is a one-face slab, so the copper screens. A plane pair with nothing else
   costs nothing more (no layer with copper on both sides); the solution's `I_x` / `I_y` add both faces per layer
   (`I_twin` keeps the lower face's for warm starts). The whole-board DC model keeps one sheet per layer
-  (`StackBuild.screen`, power.dc_board_build: at DC the faces are one conductor). **A switch, off by default** (the
+  (`StackBuild.screen`, power.dc_board_build: at DC the faces are one conductor). **A switch, on by default since 2026-11-29 (off before, chosen at its 3.5x cost)** (the
   user, 2026-11-05, after the cost below was measured on an idle machine): `analysis.plane_screening` (a bool, `_switch`
   accepts true / false / on / off / yes / no) in the settings file, replaced for one computer by Preferences
   "Plane screening" (From the settings file / off / on, `prefs_dialog.overrides`, with an (i) button that opens the
   help's `screening` section) and for one run by `--plane-screening on|off` (`cli._solver_options`; `verify` passes it
   on); `BoardModel` sets `StackBuild.screen` from it on the route's model and on the ideal reference (the same model
   less its tracks), and the report's settings table names it. `PlaneStack` itself still splits unless told not to
-  (`screen=`): the library's physics default is the right one, the analysis's default is the fast one. The 'sheet' preconditioner's
+  (`screen=`): the library's physics default is the right one, and since 2026-11-29 the analysis's default is too (on; it was off, the fast one, while it cost 3.5x). The 'sheet' preconditioner's
   per-position block is made over the layers as before (`_sheet_block`); a twin takes its layer's row and column,
   the two faces keeping their own small difference (made over all sheets the quadratic form spread the cavity
   inductance badly over two sheets a copper thickness apart). Validated: tests/test_plane_screening.py (lines
@@ -623,7 +623,7 @@ Both pitches are divided by √`analysis.resolution` and both budgets multiplied
   its pour at one end, floated free at 1× and 2× and was joined at 4×: free, it resonated at ~1.24 GHz (a
   half-wave line), the board's worst SPI_SCK margin (+3.2 dB at 1260 MHz at 1×, |m| 258 → 225 → 63 mm² at
   1× / 2× / 4×). Separate conductive pieces of the board-wide model: 29 / 38 / 19 → 14 / 5 / 5 at 1× / 2× /
-  4×; what is left is mostly a +VDC pour on In3 that is floating on the board itself (its two vias' rings
+  4×; what is left is mostly a +VBUS pour on In3 that is floating on the board itself (its two vias' rings
   don't touch it). `tools/dev/cavity_converge.py` solves a net's board-wide model on the same frequencies at
   several resolutions (Simulate picks different harmonics on each grid, which hid this).
 - **Board-wide resonances above 1 GHz** are grid-sensitive (refboard, SPI_SCK, 500 MHz-1.5 GHz every
@@ -680,7 +680,7 @@ Both pitches are divided by √`analysis.resolution` and both budgets multiplied
   with model Z(f) + 0.3 nH mounting. A power stage's or DC load's injections (`power._area_shares`) and the hot
   loop's switch filaments (`switch_filaments`) share a part's current over its pins by each pin's copper area, the
   union of its pads (`pin_area`, `pad_weights`, [A51]; since 2026-10-21: the pads' sizes were summed before, and an
-  EPC2306's source pin 2, a bar under three tabs, took 42 % of the source current for 34 % of the copper, so the GND
+  GaN FET's source pin 2, a bar under three tabs, took 42 % of the source current for 34 % of the copper, so the GND
   vias beside it read high), evenly over the pin's nodes, each once.
 - **A lumped part is soldered over its whole pads** (2026-10-24, branch `pad-bond`, `simulate.part_lid`, [A65]; the
   user, of refboard's Q45 drain pad at 54 A/mm² in a corner: "the pad is under a Mosfet surface can be assumed is
@@ -784,7 +784,7 @@ Both pitches are divided by √`analysis.resolution` and both budgets multiplied
   lids there too). Every current a stage feeds in or takes out at those pads goes into the lid
   (`power._area_shares`: DC paths, ripple, bridges' RMS, PDN ports, DC loads; `switch_filaments`: the hot loop's
   filament stands over the lid's cell), so the copper decides where it enters. Narrower pads keep the even spread
-  over each pin's copper [A51]: a chip-scale GaN FET's bars (EPC2306: 0.37-0.47 mm) sit on a lateral die that
+  over each pin's copper [A51]: a chip-scale GaN FET's bars (0.37-0.47 mm) sit on a lateral die that
   spreads the current over them. The pin value `entry: tab | even` overrides the size. On refboard only D41
   (SOD-123F, 1.1 mm leads) becomes a tab. tests/test_pad_bond.py: a current taken out at a lid follows Berger's
   contact like one through a part; the test buck's Q1 drain pad (1.2 mm, fed from the left) at 1 A: 8.35 A/mm²
@@ -1404,7 +1404,7 @@ D = ½). L·di/dt is at the peak current, and the main switch's overlap loss at 
   match the Rayleigh mean (average detector). Findings: a peak detector sees a slow sweep at full amplitude;
   random hopping every cycle is a phase random walk, the line broadens to only ~(2π·spread)²·var·f0/π (tens of
   kHz) and gains ~1 dB at the fundamental, while a 10 kHz triangle gains ~9 dB (refboard SW1).
-  Datasheets (LTC7890/7891) give the range (0 to +20 %) but not the modulation: treat it as a bracket.
+  The controllers' datasheets give the range (0 to +20 %) but not the modulation: treat it as a bracket.
 - **Common mode** (`cm_estimate`):
   - The switch-node voltage is a trapezoid (rail voltage, duty, edges), and its harmonics V_n drive
     I_n = 2πf·C·V_n through the stray capacitance C to the chassis or heatsink.
@@ -1657,10 +1657,10 @@ The plan's M2. No new solve: what each net's voltage asks of the copper and the 
   bootstrap capacitor sees the drive). `_without_own_pads`: a part's pads on both nets on the layer are left out of
   the gap one side at a time (min of a-without-them vs b, a vs b-without-them). refboard (out/audit): the 27 unknown-net
   warnings were mostly gate / bootstrap nets; now 42 errors and 13 warnings: the bootstrap / gate nets beside their
-  own switch nodes are gone, the swing shows SW1 / SW2 / D41-K 0.20 mm from +VDC, the gate and driver nets
+  own switch nodes are gone, the swing shows SW1 / SW2 / D41-K 0.20 mm from +VBUS, the gate and driver nets
   (61.8 V at the top of a cycle) 0.20 mm from GND (the board's 0.2 mm default clearance against IPC's 0.60 mm at
   52 V uncoated; coated: none), and C52 (10 nF, 50 V) from U50's GATE to ground now sees ~62 V (Q45's gate above
-  +VDC): a cap_voltage error worth checking.
+  +VBUS): a cap_voltage error worth checking.
 - `check_clearances` (Run checks, `run_checks` without a net subset): per copper layer the nets above CHECK_FROM_V
   (30 V); an STRtree over the layer's net geometries (`CopperMap.get`) queried with the hot net buffered by the
   spacing its voltage could need; per pair `required_mm(|ΔV|)` (IPC2221B rows: B1 inner, B2 outer, B4 outer coated;
@@ -1682,13 +1682,13 @@ The plan's M2. No new solve: what each net's voltage asks of the copper and the 
   known gaps on outer / inner layers, coated; an unknown net's warning and its voltage given; ratings from value and
   field, derating; ESD found, missing, unconnected pin skipped, named connectors; voltages through a 0R and a pass FET
   (not its gate); I²R against the path current; Vds warning and error.
-- refboard (out/audit settings, uncoated): 16 errors (+VDC / V_SUPPLY / SW1 / SW2 / the diode buck's node,
+- refboard (out/audit settings, uncoated): 16 errors (+VBUS / V_SUPPLY / SW1 / SW2 / the diode buck's node,
   51.8 V, 0.20-0.31 mm from GND, +12V, +5V, +3V3 and conv2's 5.4 V output; B2 asks 0.60 mm), 27 warnings (gate
   drive, bootstrap and controller pins of unknown voltage), 0 coated; ESD infos J42, J43, J44, J41; 23
-  cap_voltage warnings from the parts' Rated Voltage fields (100 V ceramics on +VDC at 52 %, 35 V ones on the 28 V
+  cap_voltage warnings from the parts' Rated Voltage fields (100 V ceramics on +VBUS at 52 %, 35 V ones on the 28 V
   output at 80 %, a 6.3 V one on +3V3 at 52 %), none over its rating. 5-10 s. Simulate conv1 + conv2 (286 s):
   vds_rating warnings, the nodes at 89.6 / 89.9 V (51.8 V + the ringing's 37.8 / 38.1 V; L·di/dt alone 7.5 / 3.8 V)
-  against the EPC2306's Vds 100 V; the same overshoot the hot_loop check and the fix advisor's Vds target use. Losses:
+  against the GaN FET's Vds 100 V; the same overshoot the hot_loop check and the fix advisor's Vds target use. Losses:
   R46 / R47 (8 mΩ, 0612) 0.21 / 0.19 W, Q45 0.19 W, R54 / R55 0.05 W: nothing over 50 % of a rating.
 
 ## Control loop (`analysis/loop.py`, M5, branch `control-loop`; boosts at the user's "Add boost support too")
@@ -1696,7 +1696,7 @@ The plan's M5, at the user's "Go for it"; the controller's figures as HTTP lib f
 parameters could come straight from the schematic and are part of the symbol that comes from the HTTP lib".
 - Fields (components/fields.py, parts "controller"): Vref, EA gm (quantity "S": mho / S with prefixes in `_special`),
   EA Ro, EA Gain, EA GBW, Vsense Max, ITH Range, Current Sense Gain, Slope Compensation ("V/s": a prefixed volt now
-  parses, "50mV/us"), Ramp; `CONTROL_MODE` "Control Mode" (text). LTC7890 (from the datasheet as quoted by a search:
+  parses, "50mV/us"), Ramp; `CONTROL_MODE` "Control Mode" (text). The dual GaN buck controller (from the datasheet as quoted by a search:
   VFB 0.8 V, gM 1.8 mmho at ITH 1.2 V; V_SENSE(MAX) per VPRG not obtained: the analog.com and Mouser PDFs refused
   automated downloads).
 - `find_loop`: the controller by a pin (SW / PHASE / LX, normalised `_norm`: 'V_{FB1}' -> 'VFB1') on the switch node
@@ -2169,7 +2169,7 @@ conducted emission or a ringing set by C_oss; design changes can.
     candidate even without a gain.
   - A candidate predicted to raise the moment by more than 1 dB (`MAX_HARM_DB`) is never selected, Tier 1
     included. A stitching via can shift a plane resonance onto the worst harmonic: on the user's board, two
-    SW_CLK stitching vias were predicted at +0.9 and +9.7 dB, and verification showed SW_CLK's margin
+    DBG_CLK stitching vias were predicted at +0.9 and +9.7 dB, and verification showed DBG_CLK's margin
     dropping by 10 dB.
   - At most `max_fixes` per net are kept.
   - Each selected via or capacitor is then checked at **every harmonic near the limit of every route**
@@ -2241,7 +2241,7 @@ conducted emission or a ringing set by C_oss; design changes can.
   unless a power pin is on the net (detect_dump: the same detection on refboard and board2).
 
 ## Interleaved stages (`analysis/interleave.py`, 2026-10-18, branch `next-steps`)
-The phases of one controller (refboard's LTC7890 runs SW1 and SW2 180° apart) switch at one frequency, so
+The phases of one controller (refboard's dual GaN buck controller runs SW1 and SW2 180° apart) switch at one frequency, so
 at the LISN and at the antenna their emissions add as phasors. Before, each stage was reported alone. DC and
 thermal need nothing: each switch node's variance stays in its own copper (VALIDATION_AUDIT round 3).
 - **Settings:** `interleave: <group>` and `phase_deg` per converter (the delay in degrees of the switching period;
@@ -2394,7 +2394,7 @@ synthetic stacks (`tests/boardgen.py` `bridge_board(header_gnd_pins=)` + `logic_
   coupling, the stage's own loop_nh unchanged within 2 %, an issue over a lowered limit. refboard conv1
   (out/audit settings): Simulate 169 s -> 221 s with the victims (the model then reaches U53 / U52 and their
   reset and debug nets), loop 1.491 nH and the conducted margin -20.8 dB unchanged; noise 20.6 mV at U53.28 on
-  SW_CLK (4.1 pH), 10.8 mV on the supervisor's reset, 4.1 mV on SW_DIO, 1.5 mV on NRST, all far under 0.3 V; U53
+  DBG_CLK (4.1 pH), 10.8 mV on the supervisor's reset, 4.1 mV on SW_DIO, 1.5 mV on NRST, all far under 0.3 V; U53
   and U52's grounds 1.7-1.8 V peak against J42.1 (0.35 nH; information: no reference pin set). The debug pattern
   takes SW_CLK / SW_DIO since (it wanted SWCLK).
 - **Stack** (`stack.py`, settings `stack:`): the other board merged into one `Board`: placement from the joined
@@ -2846,7 +2846,7 @@ a History tab with a comparison (and the CLI).
   adaptive mesh resolves it (tests/test_track_width.py TW-10, `tests/refsolvers.py`); `part_losses` from the operating point and the
   DC paths' series parts (switching on the hard-switched transistor, `main` = a buck's high side or a boost's low
   side; `_synchronous`: a FET rectifier or an integrated stage → one hard edge ½·V·I·t·f and Q_oss·V·f, a diode →
-  two edges and ½·Q_oss·V·f; C_oss·V² stands in for Q_oss·V without `q_oss`; session 6, after the user's EPC2306
+  two edges and ½·Q_oss·V·f; C_oss·V² stands in for Q_oss·V without `q_oss`; session 6, after the user's GaN FET
   datasheet: C_OSS 482 pF vs Q_OSS 38 nC at 50 V; since 2026-10-20 a synchronous rectifier's reverse conduction in
   the dead times (one per switch-node edge, `dead_rise` / `dead_fall`; `edge_dead_times` names the hard and the soft
   one, `reverse_conduction` takes the soft edge's node swing 2·Q_oss / I_peak off it, `ripple_pp` the valley and
@@ -3064,7 +3064,7 @@ a History tab with a comparison (and the CLI).
   their nets. The Issues tab sorts by any column header (stable, the # numbers kept; severity errors first; ui.json
   `issues_sort`) and filters with its Show checks tick list (ui.json `issues_hidden`).
 - **Series pass FETs** (`detect.pass_switches`): a surge stopper's or reverse-polarity FET (Q45 between J42's
-  V_SUPPLY and +VDC on refboard) has the default `open` model, so the connector search (`input_path`
+  V_SUPPLY and +VBUS on refboard) has the default `open` model, so the connector search (`input_path`
   crosses only short/resistor/inductor/ferrite models) stopped at it. A FET with a gate pin, drain and source on
   two nets that are neither ground nor an inductor's (switching FETs always touch their switch node's inductor)
   is a pass switch. `_connector_for` searches again with those taken as closed (`_closed`: a config copy with
@@ -3076,9 +3076,9 @@ a History tab with a comparison (and the CLI).
   inductor's far side, the output path to the output connector (`input_path` through shunts, ferrites, 0R),
   the output return and ground, each with its role. `detect_nets` always skips them for the settings' stages
   (callers add the stages just detected through `skip=`), and `suggest_net` refuses them with the role.
-  Found on refboard: `Net-(U42-Vs+)` (L41 to the 8 mΩ shunts, a ZXCT1107's Vs+ input on it) was
+  Found on refboard: `Net-(U42-Vs+)` (L41 to the 8 mΩ shunts, a current-sense amplifier's Vs+ input on it) was
   detected as a signal before. For an integrated stage, `switch_inductor` takes the IC's SW/LX pin net first:
-  the LT3970's V_OUT pin also shares L44 (from the +5V side), and "+5V" sorted before the SW net. `ui/listsel.SelectableRows` gives both tables multi-select, Delete/Ctrl+A, and sends the
+  the integrated buck regulator's V_OUT pin also shares L44 (from the +5V side), and "+5V" sorted before the SW net. `ui/listsel.SelectableRows` gives both tables multi-select, Delete/Ctrl+A, and sends the
   selected rows once the selection has not changed for `SHOW_SETTLE_MS` (300 ms, a restarted `wx.CallLater`; a
   Shift-click sends one event per row). Since 2026-10-17: the user saw the window lag clicking through the
   Converters tab in KiCad; every row passed over was shown (KiCad selected, highlighted and zoomed each), and

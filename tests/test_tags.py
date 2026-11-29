@@ -146,11 +146,11 @@ def test_cli_detect_lists_the_labels_and_their_problems(tmp_path, capsys):
 
 
 def test_a_labelled_converter_ic_with_a_pin_on_both_ends_of_its_inductor(tmp_path):
-    """Like the LT3970 (U47 on refboard): the IC's SW pin on one end of the inductor and its OUT pin on
+    """Like the integrated buck regulator (U47 on refboard): the IC's SW pin on one end of the inductor and its OUT pin on
     the other. The switch node is the end on the SW pin."""
     g = BoardGen(layers=2, size=(30.0, 20.0))
     g.plane("GND", "B.Cu")
-    g.footprint("U5", "LT3970", "Package_SO:Fake_MSOP", (10.0, 10.0), [
+    g.footprint("U5", "integrated buck regulator", "Package_SO:Fake_MSOP", (10.0, 10.0), [
         {"number": 1, "at": (-1.0, -1.0), "net": "VIN", "pinfunction": "VIN", "pintype": "power_in"},
         {"number": 2, "at": (1.0, -1.0), "net": "SW", "pinfunction": "SW", "pintype": "power_out"},
         {"number": 3, "at": (1.0, 1.0), "net": "VOUT", "pinfunction": "OUT", "pintype": "input"},

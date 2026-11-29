@@ -261,14 +261,14 @@ Measured on this laptop (refboard, 1x, `main` 9716e21 against the branch, one af
 
 | Job | main | speed-m1 | Results |
 |---|---|---|---|
-| A, the six nets | 246 s | 215 s (−13 %) | largest difference 0.022 dB (SW_CLK's emissions; its route solve 32 → 29 iterations); the same 40 issues |
+| A, the six nets | 246 s | 215 s (−13 %) | largest difference 0.022 dB (DBG_CLK's emissions; its route solve 32 → 29 iterations); the same 40 issues |
 | B, the four converters | 1 074 s | 905 s (−16 %) | conducted within 0.005 dB, the issues' margins within 0.0003 dB |
 
 The laptop (a few GB available beside its other programs) runs its large solves one at a time either way: these are
 mostly #3 and #4. The 0.022 dB
 is the size of a solve stopping at the tolerance instead of half of it (the same as `main` showed for an equally
 valid factorisation choice, ARCHITECTURE "Memory use"). Job B's issue list differs only in the voltage clearance
-check, which does not use the solver: the same pairs named the other way round, one of +VDC's three pairs folded
+check, which does not use the solver: the same pairs named the other way round, one of +VBUS's three pairs folded
 into another (an iteration order between processes; noted in HANDOFF). `result_diff.py` reads `f_3db` as a dB value
 and matches issues by position: its "680 dB" lines are 1e-6 relative and a reordering.
 

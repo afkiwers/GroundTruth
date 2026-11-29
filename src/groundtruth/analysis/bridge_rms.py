@@ -112,6 +112,8 @@ def rms_runs(model, bs) -> tuple[list, list[str]]:
     runs, failed = [], {}
     for m in POWER_MARGINS_MM:
         st, _ = _region_build(model, [p.position for p in pads], layers, nets, side, m)
+        if st._plane is None:
+            st.screen = False       # a DC solve: one sheet per layer, as power.dc_board_build (one current per layer)
         runs, failed = [], {}
         for k, (s, out) in enumerate(legs):
             for source in SOURCES:

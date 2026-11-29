@@ -118,7 +118,7 @@ def test_a_missing_unit_prefix_is_caught_before_it_ruins_the_estimate():
 
 
 def test_q_oss_is_read_and_written_with_its_unit(tmp_path):
-    """The EPC2306's Q_OSS (38 nC at 50 V) as 'q_oss: 38nC' or '38n'; it is written back with its unit."""
+    """The GaN FET's Q_OSS (38 nC at 50 V) as 'q_oss: 38nC' or '38n'; it is written back with its unit."""
     from groundtruth.config.settings import SettingsFile
     p = tmp_path / "b.groundtruth.yaml"
     p.write_text("version: 1\nconverters:\n  - {name: SW1, rail: VIN, ground: GND, switch_node: SW, high_side: Q1, "

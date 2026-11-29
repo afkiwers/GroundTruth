@@ -440,7 +440,7 @@ def test_board_arrows_get_thicker_with_the_current_density():
 
 
 def test_a_narrow_strip_between_quiet_pours_keeps_its_arrows_on_itself():
-    """arrow_field takes each spot's copper from one net, the one with the most current there: refboard's 1 mm +VDC
+    """arrow_field takes each spot's copper from one net, the one with the most current there: refboard's 1 mm +VBUS
     strip on In1.Cu between two GND pours had spots wider than it averaged with the idle ground (its arrows thinned,
     put beside it on GND, and drawn as GND's return current by split_return). Each arrow now sits on the strip, reads
     the strip's own density and names its net."""
@@ -449,12 +449,12 @@ def test_a_narrow_strip_between_quiet_pours_keeps_its_arrows_on_itself():
     from types import SimpleNamespace as N
     d = 0.33
     gnd = unary_union([box(0, 0, 20, 2.0), box(0, 3.4, 20, 6)])
-    g = build_grid({"+VDC": box(0, 2.3, 20, 3.1), "GND": gnd}, (0, 0, 20, 6), d)
-    vdc = g.label == g.nets.index("+VDC")
+    g = build_grid({"+VBUS": box(0, 2.3, 20, 3.1), "GND": gnd}, (0, 0, 20, 6), d)
+    vdc = g.label == g.nets.index("+VBUS")
     K = np.where(vdc, 5.3, np.where(g.node, 0.45, 0.0))
     Kx = np.where(vdc, 5.3, np.where(g.node, -0.45, 0.0))
     arrows = arrow_field(g, K, Kx, np.zeros_like(K), spacing_mm=1.0, ref=5.3, with_density=True, with_net=True)
-    strip = [a for a in arrows if a[5] == "+VDC"]
+    strip = [a for a in arrows if a[5] == "+VBUS"]
     assert len(strip) >= 10
     for x, y, dx, dy, k, net in strip:
         assert 2.3 - d <= y <= 3.1 + d and dx > 0 and k == pytest.approx(5.3)
@@ -491,7 +491,7 @@ def test_all_layers_shows_every_copper_layer_of_the_board_in_stack_order(tmp_pat
 
 
 def test_weak_current_beside_strong_is_never_left_without_arrows():
-    """The user, of a +VDC pour carrying 0.1-0.4 A/mm² to a 12 V converter beside 10 A paths (38 A/mm² reference):
+    """The user, of a +VBUS pour carrying 0.1-0.4 A/mm² to a 12 V converter beside 10 A paths (38 A/mm² reference):
     "even when the density is a lot less, it should still draw a few on the lightest setting and never omit them!".
     Every connected region of copper above the heatmap's floor (peak / 1000) shows arrows: a wide weak pour sparse
     ones (MIN_FILL), a small weak island (fewer spots than the 8 x 8 pattern needs) at least one, at its strongest

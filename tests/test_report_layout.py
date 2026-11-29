@@ -21,8 +21,8 @@ def _issue(check, sev, net, k, **details):
 def test_findings_are_one_line_per_check_most_severe_first():
     """Three clearance errors and a warning, two emission errors (the worse margin shown), an info: errors first, the
     more frequent first among them; each line counts its severities and links to the check's rows."""
-    live = ([_issue("clearance_voltage", "error", "+VDC", k) for k in range(3)]
-            + [_issue("clearance_voltage", "warning", "+VDC", 3)]
+    live = ([_issue("clearance_voltage", "error", "+VBUS", k) for k in range(3)]
+            + [_issue("clearance_voltage", "warning", "+VBUS", 3)]
             + [_issue("emi_margin", "error", "buck conv1", 4, margin_db=-15.2),
                _issue("emi_margin", "error", "buck conv2", 5, margin_db=-19.6),
                _issue("esd_protection", "info", "J42", 6)])

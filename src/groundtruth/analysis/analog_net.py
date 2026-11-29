@@ -135,7 +135,7 @@ def opamp_channels(fp: Footprint, model) -> list[OpAmpChannel]:
         return found[0] if len(found) == 1 else None
     if groups:
         # the labels name each stage's input and output; IN− by its own label, else by its pin name (refboard's
-        # TLV6001 U41: amp_in:1, amp_out:4, pin 3 named "−"; a quad has four, so its channels need amp_inv)
+        # op-amp U41: amp_in:1, amp_out:4, pin 3 named "−"; a quad has four, so its channels need amp_inv)
         out = []
         for k, g in enumerate(groups):
             a, b = pad(g["in"]), pad(g["out"])
@@ -570,7 +570,7 @@ def analog_network(board: Board, config: Config, spec: NetSpec, receiver: str, l
         # c_in is each input's capacitance to ground (what it meant for the gain block: the load on the path), no
         # capacitance between the inputs: with it, a follower's input fed its output past the amplifier and
         # cancelled the output through R_O at √(2π·GBW/(C·R_O)), an undamped notch (5.88 MHz, −175 dB on refboard's
-        # TLV6001) a real output stage does not have
+        # op-amp) a real output stage does not have
         ckt.opamp(nm, at(ch.inp), at(ch.inn), at(ch.out),
                   OpAmpParams(gbw=gbw, a0=10 ** (prm["aol"] / 20) if prm.get("aol") else 1e5, fp2=fp2,
                               r_out=prm.get("z_out") or AMP_R_O, r_in=prm.get("r_in") or 1e12,

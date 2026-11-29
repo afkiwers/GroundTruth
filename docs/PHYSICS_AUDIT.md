@@ -518,7 +518,7 @@ against this branch with every fix, CPU, normal thermal quality. Outputs in `out
 `refboard_final/`, `refboard_compare_final.txt`, `refboard_dc_thermal_*.txt`, `topology_diff_final.json`).
 
 **Topology.** The whole-board DC model joins the same pads in both (`tools/dev/topology_diff.py`: 351 pads, 0 pairs
-joined differently). An earlier state of the branch had cut conv3's input path (two +VDC fills on In1 touching at
+joined differently). An earlier state of the branch had cut conv3's input path (two +VBUS fills on In1 touching at
 0.0000 mm became separate pieces: 22.8 → 271 mΩ); one net's copper within 5 µm is now one piece (`PIECE_TOL_MM`,
 TW-12).
 

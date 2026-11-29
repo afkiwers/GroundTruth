@@ -247,11 +247,11 @@ class ComponentModel:
 
     def amp_z_out_at(self, f) -> complex:
         """The stage's output impedance at f (ohm). z_out is the op-amp's open-loop output impedance (the datasheet's
-        R_O or Z_O, e.g. 2.3 kΩ for a TLV6001): with its loop known (`bandwidth`, else gbw / |gain|: the closed-loop
+        R_O or Z_O, e.g. 2.3 kΩ for an op-amp): with its loop known (`bandwidth`, else gbw / |gain|: the closed-loop
         corner f_c, as in amp_gain) the feedback divides it by 1 + Aβ, A = GBW/jf, so Z_out = z_out·jf/(jf + f_c)
         [Franco 2015]: far below z_out up to f_c, inductive, z_out above it. Without a loop it is used as given;
         without z_out, AMP_Z_OUT flat. (Before 2026-10-21 z_out was taken as flat at every frequency: refboard's
-        TLV6001 followers put 2.3 kΩ in series with R41 and moved the ADC filter's corner from 451 to 303 Hz.)"""
+        op-amp followers put 2.3 kΩ in series with R41 and moved the ADC filter's corner from 451 to 303 Hz.)"""
         zo = self.params.get("z_out")
         if not zo:
             return complex(AMP_Z_OUT)

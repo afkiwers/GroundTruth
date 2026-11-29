@@ -75,10 +75,10 @@ FIELD_TIPS = {
                           "CISPR 22 with the same limits); CISPR 25: vehicles; MIL-STD-461 CE102: military.",
     "Conducted class": lc.CLASS_TIP,
     "Spread spectrum (%)": "The controller's spread spectrum: f_sw dithered from f_sw up to f_sw x (1 + this), e.g. "
-                           "20 (the LTC7890's is +20 %). The receivers then see the harmonics spread over the band "
+                           "20 (the dual GaN buck controller's is +20 %). The receivers then see the harmonics spread over the band "
                            "(conducted and radiated estimates). Empty: off.",
     "Spread mode": "random: a new frequency every cycle (or Spread rate hops per second; most controllers' pseudo-"
-                   "random dither, the LTC7890's too): no rate needed. triangle: swept up and down at Spread rate, "
+                   "random dither, the dual GaN buck controller's too): no rate needed. triangle: swept up and down at Spread rate, "
                    "which it then needs (the controller's modulation frequency, from its datasheet): how fast the "
                    "sweep is decides how much a receiver's reading drops.",
     "Interleave group": "Stages with the same group name are phases of one controller (a dual or multiphase buck): "
@@ -100,7 +100,7 @@ FIELD_TIPS = {
     "Diode V_f (V)": "A catch or boost diode's forward voltage at the load current, e.g. 0.5: its loss "
                      "(1−D)·I·V_f. Empty: 0.5 V.",
     "Dead time, rise": "A synchronous stage's dead time from the low side turning off to the high side turning on "
-                       "(the switch node's rising edge; the LTC7890's DTCA), e.g. 20ns. Both switches are off; the "
+                       "(the switch node's rising edge; the dual GaN buck controller's DTCA), e.g. 20ns. Both switches are off; the "
                        "inductor current meanwhile flows in reverse through the rectifier FET at V_SD. A buck's "
                        "hard edge: the whole dead time is reverse conduction (often as much loss as the FET's "
                        "conduction with GaN). Not the edge time (how fast the node swings once a switch turns on). "
@@ -108,7 +108,7 @@ FIELD_TIPS = {
                        "dead_rise:20ns, or dead:20ns for both edges (per channel dead1_rise:20ns, per labelled "
                        "converter conv1_dead_rise:20ns). Empty: 20 ns (an adaptive controller's).",
     "Dead time, fall": "The dead time from the high side turning off to the low side turning on (the switch node's "
-                       "falling edge; the LTC7890's DTCB), e.g. 20ns. A buck's soft edge: the inductor current first "
+                       "falling edge; the dual GaN buck controller's DTCB), e.g. 20ns. A buck's soft edge: the inductor current first "
                        "swings the node down (the FETs' output charge, 2·Q_oss / I), and only the rest of the dead "
                        "time is reverse conduction. GT field: dead_fall:20ns (or dead:20ns for both). Empty: 20 ns.",
     "Reverse V_SD (V)": "The rectifier FET's reverse-conduction voltage in the dead time (datasheet V_SD; the FET's "

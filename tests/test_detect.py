@@ -125,7 +125,7 @@ def test_a_net_that_measures_a_supply_is_a_signal(tmp_path):
 ])
 def test_an_op_amp_driven_net_gets_the_fastest_signal_its_op_amp_can_make(tmp_path, fields, freq, rise):
     """A net with no class from its names, driven by an op-amp's output (U5 in opamp_path_board): its suggested edge
-    and frequency come from U5's slew rate or bandwidth [A37] (a TLV6001's 0.5 V/µs: 5.28 µs at 48.2 kHz), not
+    and frequency come from U5's slew rate or bandwidth [A37] (an op-amp's 0.5 V/µs: 5.28 µs at 48.2 kHz), not
     10 MHz / 2 ns, with a reason saying so; detection's own path runs through U5 from U1 (2026-10-25) and keeps the
     default, and so does every net when U5 has no such data."""
     from boardgen import opamp_path_board

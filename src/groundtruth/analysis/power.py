@@ -396,7 +396,7 @@ def schematic_note(spec) -> str:
 
 def feeding_stage(board: Board, config: Config, spec: ConverterSpec) -> Optional[str]:
     """The name of the buck whose output (its inductor's far side, or a net reached from it through series parts)
-    is this stage's rail: refboard's LT3970 runs from the +12 V of the LM5008 buck."""
+    is this stage's rail: refboard's integrated buck regulator runs from the +12 V of the diode-buck regulator."""
     for other in config.converters:
         if other is spec or other.name == spec.name or other.topology != "buck":
             continue
@@ -1666,7 +1666,7 @@ def pin_outline(pads: list[Pad]):
 
 def pin_area(pads: list[Pad]) -> float:
     """A pin's copper area (mm²): the union of its pads' outlines, so copper where they overlap counts once (summing
-    them gave EPC2306's pin 2 1.83 mm² for its 1.31 mm²), at least 1e-3; the sum of their sizes where a pad has no
+    them gave the GaN FET's pin 2 1.83 mm² for its 1.31 mm²), at least 1e-3; the sum of their sizes where a pad has no
     outline."""
     from shapely.ops import unary_union
     from ..geometry.shapes import pad_shape
@@ -1700,7 +1700,7 @@ def _area_shares(st: StackBuild, pads: list[Pad], side: str, total: float) -> li
     """Injections spreading `total` A over the pads' pins by their copper area (pin_area: overlapping pads of one pin
     count once [A51]) and over each pin's own grid nodes by the part of the pin each node's cell holds (cell_areas
     [A88]; evenly before 2026-11-04), each node once (a pin is fed over its whole area, like a lead frame). Summed
-    per pad before 2026-10-21: EPC2306's pin 2 (a bar under three tabs) took 42 % of
+    per pad before 2026-10-21: the GaN FET's pin 2 (a bar under three tabs) took 42 % of
     the FET's source current for its 34 % of the copper, the overlap fed twice. A part's side the model solders
     over its pads (st.side_lids: a lumped part's, a tab switch's, simulate.switch_lids [A65]) takes its pins' share
     into its lid instead: the copper then decides where it enters."""
@@ -2422,6 +2422,8 @@ def _output_runs(model: BoardModel, setup: "ConverterSetup", sw_net: Optional[st
     runs, failed = [], {}
     for _attempt, m in enumerate((None,) if dst is not None else POWER_MARGINS_MM):
         st = dst if dst is not None else _region_build(model, [p.position for p in pads], layers, nets, side, m)[0]
+        if dst is None and st._plane is None:
+            st.screen = False       # a DC solve: one sheet per layer, as dc_board_build (both faces carry one current)
         runs, failed = [], {}
         for name, current, injections in wanted:
             try:
@@ -2467,7 +2469,7 @@ def combine_dc(results, rules, plating_um: float = 25.0):
     Every stage's paths are solved on the one whole-board model (dc_board_build), each at its own current, so on
     that grid their current densities add as vectors and their via currents as signed branch currents: the
     current the copper really carries with every load on at once (the user: "the currents are not added together.
-    So one plot shows 5.15 A the other says 1 A"; refboard's two bucks share J42, Q45, the +VDC pours
+    So one plot shows 5.15 A the other says 1 A"; refboard's two bucks share J42, Q45, the +VBUS pours
     and the ground). The current-density and via-load checks run on this total, as issues of COMBINED_NET (the
     stages' own DC-path issues are then dropped by the caller). Only with two or more stages solved on one model."""
     import copy

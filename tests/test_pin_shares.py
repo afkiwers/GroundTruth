@@ -1,5 +1,5 @@
 """A part's current shared over its pins by copper area, each pin's copper counted once (power._area_shares,
-pad_weights, [A51]). The user, of a GND via above an EPC2306's source pin 2 carrying the most: "it doesn't make much
+pad_weights, [A51]). The user, of a GND via above a GaN FET's source pin 2 carrying the most: "it doesn't make much
 sense, why it that via carring the most load?": the pin is a bar under three tabs, and summing the primitives gave it
 42 % of the source current for 34 % of the copper."""
 import numpy as np

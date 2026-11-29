@@ -96,8 +96,8 @@ def test_the_section_figure(tmp_path):
     assert f"{via['fraction'] * 100:.0f} %" in [t.get_text() for t in side.texts]
     assert set(fig._gt_section) == {top, side}
     text = section_value(fig._gt_section[side], 8.0)
-    # one sheet per layer (analysis.plane_screening off, the default): 91 % (89 % before [A79])
-    assert text.startswith("s 8.") and "In1.Cu 91 %" in text and "within ±4.7 mm" in text
+    # with plane screening (on, the default since 2026-11-29) 90 %; one sheet per layer gave 91 % (89 % before [A79])
+    assert text.startswith("s 8.") and "In1.Cu 90 %" in text and "within ±4.7 mm" in text
     draw_section(fig, board, NS(section={}, kind="converter"))
     assert fig.axes[0].texts[0].get_text() == SECTION_NONE
 
@@ -163,7 +163,7 @@ def test_a_hairpin_s_two_legs_each_keep_their_own_return(tmp_path):
     """A route folding back on itself, its legs 1.5 mm apart over one plane (h = 0.235 mm; the cut ±20 h = 4.7 mm
     would cross the other leg): each cut ends halfway to the other leg [A63], so each leg shows its own return,
     near (2/π)·atan(0.75/h) = 81 % of it, instead of the two legs' opposite returns cancelling to about 0 (the
-    user's SW_CLK on refboard)."""
+    user's DBG_CLK on refboard)."""
     from boardgen import BoardGen
     g = BoardGen(layers=4, size=(40.0, 20.0))
     g.ic("U1", (5.0, 8.0), "SIG")

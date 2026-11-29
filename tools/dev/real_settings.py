@@ -6,7 +6,7 @@ conducted standard. Reads the board; writes only the settings given (never next 
         [--spread-mode random|triangle|off] [--spread-rate HZ] [--test]
 
 --test uses the session-3 test values instead: 500 kHz, 24 V in, 5 A on SW1/SW2 (C_oss 600 pF), 0.3 A on the
-other stages, Q601 5 mOhm. Input connector J101 (pin 2 V_BATT, pin 1 GND) in both cases.
+other stages, Q601 5 mOhm. Input connector J101 (pin 2 VBAT_IN, pin 1 GND) in both cases.
 """
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from groundtruth.adapters.file_source import load_board  # noqa: E402
 from groundtruth.analysis.detect import detect_converters  # noqa: E402
 from groundtruth.config.settings import NetSpec, SettingsFile  # noqa: E402
 
-NETS = [("/CPU/SPI_SCK", "U1102.12", "U1103.6", 20e6, 2e-9), ("/CPU/SPI_MOSI", "U1102.14", "U1103.5", 20e6, 2e-9),
-        ("/CPU/SW_CLK", "J1101.4", "U1102.28", 10e6, 3e-9)]
+# the signal paths by their pins (driver, receiver, f, edge): each net's name is read from the board at its driver pin
+NETS = [("U1102.12", "U1103.6", 20e6, 2e-9), ("U1102.14", "U1103.5", 20e6, 2e-9), ("J1101.4", "U1102.28", 10e6, 3e-9)]
 
 
 # Real operating points (2026-10-04): f_sw, v_in, v_out, i_out, c_oss. Sources in SOURCES.
@@ -32,12 +32,12 @@ REAL = {
     "U503": (557e3, 12.0, 5.0, 0.14, None),
 }
 SOURCES = {
-    "SW1": "user: 51.8 V in, Rail 1 28 V @ 10 A sustained; LTC7891/7890 f = 37 MHz / R_FREQ, R313 47k: 787 kHz; spread spectrum "
-           "on, Burst Mode at light load; EPC2306 C_OSS 616 pF @ 50 V",
+    "SW1": "user: 51.8 V in, Rail 1 28 V @ 10 A sustained; the controller: f = 37 MHz / R_FREQ, R313 47k: 787 kHz; spread spectrum "
+           "on, Burst Mode at light load; GaN FET C_OSS 616 pF @ 50 V",
     "SW2": "user: Rail 2 5.4 V @ 5 A; otherwise as SW1",
-    "D501": "LM5008 R_ON 249k: Fsw = Vout/(1.25e-10 R_ON) = 385 kHz; load estimated from the schematic: LT3970 input "
-            "at its 350 mA design maximum + LTC7890 EXTVCC gate drive (~40 mA) = 0.22 A (typical ~0.11 A)",
-    "U503": "LT3970-5 R_T 249k: 557 kHz; load estimated: 3V3 LDO ~50 mA + R1S-0505 (CAN) ~90 mA",
+    "D501": "diode-buck regulator R_ON 249k: Fsw = Vout/(1.25e-10 R_ON) = 385 kHz; load estimated from the schematic: integrated buck regulator input "
+            "at its 350 mA design maximum + dual GaN buck controller EXTVCC gate drive (~40 mA) = 0.22 A (typical ~0.11 A)",
+    "U503": "integrated buck regulator (5 V) R_T 249k: 557 kHz; load estimated: 3V3 LDO ~50 mA + R1S-0505 (CAN) ~90 mA",
 }
 
 
@@ -49,7 +49,7 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("--standard", default="mil461")
     ap.add_argument("--spread-mode", default="random", choices=("random", "triangle", "off"),
-                    help="LTC7890 spread spectrum (0 to +20 %%; the datasheet does not give the modulation)")
+                    help="dual GaN buck controller spread spectrum (0 to +20 %%; the datasheet does not give the modulation)")
     ap.add_argument("--spread-rate", type=float, help="triangle modulation frequency, Hz")
     ap.add_argument("--test", action="store_true", help="the session-3 test operating points instead of the real ones")
     a = ap.parse_args()
@@ -66,7 +66,8 @@ def main():
                         else "surge stopper on: 6.5 mOhm (schematic note, VoltageSurgeSuppressor)")
     sc.save()
     sc = SettingsFile.load(a.out)
-    sc.set_nets([NetSpec(n, d, [r], f, tr, 3.3) for n, d, r, f, tr in NETS])
+    nets = [(board.find_pin(d).net, d, r, f, tr) for d, r, f, tr in NETS]
+    sc.set_nets([NetSpec(n, d, [r], f, tr, 3.3) for n, d, r, f, tr in nets])
     specs = []
     for det in detect_converters(board, sc.config):
         s = det.spec
@@ -87,7 +88,7 @@ def main():
         specs.append(s)
     sc.set_converters(specs)
     sc.save()
-    print("wrote", a.out, [n[0] for n in NETS], [s.name for s in specs])
+    print("wrote", a.out, [n[0] for n in nets], [s.name for s in specs])
 
 
 if __name__ == "__main__":
