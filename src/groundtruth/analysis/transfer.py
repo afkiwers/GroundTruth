@@ -281,6 +281,43 @@ def step_metrics(t, y, final: Optional[float] = None) -> dict:
     return out
 
 
+def edge_response(step: dict, t_r: float, swing: float, low: float = 0.0) -> Optional[dict]:
+    """The receiver's answer to the driver's real edge, in volts: the step response (per volt of an ideal step)
+    convolved with a linear ramp of `t_r` (0 to 100 %: a trapezoid's edge), times the driver's swing, on top of its
+    low level [A132]. For a linear circuit the ramp's response is the step's running mean over t_r
+    (y_r(t) = (Y(t) − Y(t − t_r)) / t_r with Y the step's integral), done here on the step's own samples with the
+    trapezoid rule. Returns {"t", "v" (volts), "metrics" (step_metrics of the normalised curve, plus "v_peak", "v_min",
+    "v_final" in volts and "t_r_in" the driver's own 10-90 % rise, 0.8·t_r)}, or None without a step."""
+    if not step or t_r is None or t_r <= 0 or not swing:
+        return None
+    t = np.asarray(step["t"], float)
+    y = np.asarray(step["y"], float)
+    if len(t) < 3:
+        return None
+    if t[0] > 0:                                   # the step starts at rest at t = 0
+        t, y = np.concatenate([[0.0], t]), np.concatenate([[0.0], y])
+    # the ramp's end must be inside the window, and the response after it: past its window the step has settled
+    # (the window is sized to its slowest pole's settling), so it is held at its last value up to t_end + 2·t_r
+    if t[-1] < 3 * t_r:
+        extra = np.linspace(t[-1], t[-1] + 2 * t_r + 3 * t_r, 200)[1:]
+        t, y = np.concatenate([t, extra]), np.concatenate([y, np.full(len(extra), y[-1])])
+    cum = np.concatenate([[0.0], np.cumsum(0.5 * (y[1:] + y[:-1]) * np.diff(t))])   # Y(t), trapezoid rule
+    # the ramp needs the step resolved within it: add samples where the grid is coarser than t_r / 20
+    if np.max(np.diff(t)) > t_r / 20:
+        fine = np.unique(np.concatenate([t, np.arange(0.0, min(t[-1], 40 * t_r), t_r / 40)]))
+        y = np.interp(fine, t, y)
+        t = fine
+        cum = np.concatenate([[0.0], np.cumsum(0.5 * (y[1:] + y[:-1]) * np.diff(t))])
+    back = np.interp(t - t_r, t, cum, left=0.0)
+    ramp = (cum - back) / t_r                      # per volt of swing
+    fin = step["metrics"].get("final") if step.get("metrics") else None
+    m = step_metrics(t, ramp, fin)
+    v = low + swing * ramp
+    m.update(v_peak=float(np.max(v)), v_min=float(np.min(v)), v_final=low + swing * float(m["final"]),
+             t_r_in=0.8 * t_r)
+    return {"t": t, "v": v, "metrics": m, "t_r": float(t_r), "swing": float(swing), "low": float(low)}
+
+
 def _last_exit(t: np.ndarray, dev: np.ndarray, band: float) -> Optional[float]:
     """The time a deviation `dev` (samples at t) is inside `band` for good: its last exit, interpolated linearly
     between the samples around it; t[0] when it never leaves, None when it is still outside at the last sample."""

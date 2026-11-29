@@ -1459,6 +1459,16 @@ bar in the middle of each plot that waits; it goes when the picture arrives.</p>
   same. <b>Click a grey or green bar</b> (opened from KiCad) to show that via or part in KiCad: selected, the view
   zoomed to it (as the Issues tab's <b>Zoom to it</b> and <b>Highlight its net</b> say); hovering over a bar names
   it. Where a green bar is drawn over a grey one, the click takes the green one.</li>
+<li><b>At the receiver</b> (a signal path's view, above the spectrum): the driver's real edge at each receiver
+  in volts against time: the path's step response ramped over the net's rise time and scaled to its swing, the
+  driver's own ramp dashed grey, its low and high levels dotted. The tile <b>at the receiver</b> gives the worst
+  receiver's overshoot, its 10-90 % rise against the driver's and when it settles into ±2 %; an AC-coupled path
+  (a series capacitor) its peak and decay; an op-amp held at a supply rail the level it is held at (and the
+  unheld one); an op-amp whose supply is not known, "unlimited": the linear level, which a real output may not
+  reach. A level past the driver's rails is what the circuit gives; a real receiver's input clamps carry it. Over
+  <code>rules.signal_overshoot_pct</code> (10 %) the warning <b>signal_overshoot</b> says what damps it: on a line
+  long for the edge a series resistor at the driver of Z0 less the driver's resistance, on a short path (an LC)
+  the total series resistance that brings it to about 10 % [A132, A133].</li>
 <li><b>Spectrum</b>: the emission against the limit, harmonic by harmonic (or a simulated receiver's reading for
   a bridge; on a temperature view the hottest parts, at most 12, against the warning and error limits).</li>
 <li><b>Ctrl + mouse wheel</b> over a map zooms it; double-click shows the whole map; the wheel alone scrolls the

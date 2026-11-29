@@ -37,6 +37,7 @@ PASSIVE = ("resistor", "cap", "inductor", "ferrite", "short")
 AMP_R_O = 100.0                # Ω, an op-amp's open-loop output resistance when its z_out is not given
 AMP_GBW = 1e6                  # Hz, its gain-bandwidth when not given (a note says so)
 SHORT_TRACK = 0.05             # a track below this share of a wavelength at the sweep's top: its π section is exact
+MAX_SECTIONS = 24              # a long track as at most this many π sections (a ladder: its reflections) [Pozar 2012]
 # a schematic pin name's role and channel: +IN / IN+ / INP / +INA / INA+ / IN1+ / VIN+ ..., OUT / VOUT / OUTA / OUT1,
 # V+ / V- / VCC / VDD / VEE / VSS (supplies)
 _PIN = [
@@ -728,20 +729,27 @@ def _seg_dist(p, a, b) -> float:
 
 
 def _pi_section(ckt: Circuit, a: str, b: str, line, f_top: float, notes: list):
-    """A track as its lumped π section: R (DC) + jωL in series, C/2 to ground at each end (L', C' from its Z0 and
-    εeff, R' at DC) [Pozar 2012]; a note when the track is not short against the wavelength at f_top."""
+    """A track as a ladder of lumped π sections, each R (DC) + jωL in series with C/2 to ground at its ends (L', C'
+    from its Z0 and εeff, R' at DC) [Pozar 2012]: as many as make each section SHORT_TRACK of the wavelength at
+    f_top, at most MAX_SECTIONS (a long line's reflections need them: one section rang as a single LC where the line
+    rings at its round trip, so a receiver's edge was wrong for a fast driver); a note when even that is not short."""
     import numpy as np
+    from ..emi.spectrum import C0
     r, lp, g, cp = line.rlgc(np.array([1.0]))
     length = line.length_m
-    mid = ckt.internal("track")
-    ckt.r(a, mid, max(float(r[0]) * length, 1e-6))
-    ckt.l(mid, b, lp * length, "track")
-    ckt.c(a, ckt.ground, cp * length / 2)
-    ckt.c(b, ckt.ground, cp * length / 2)
-    from ..emi.spectrum import C0
-    if length > SHORT_TRACK * C0 / (math.sqrt(line.eeff) * f_top) and "long tracks" not in " ".join(notes):
-        exact_to = SHORT_TRACK * C0 / (math.sqrt(line.eeff) * length)
-        notes.append(f"long tracks as one π section each: exact below {exact_to / 1e6:.3g} MHz")
+    piece = SHORT_TRACK * C0 / (math.sqrt(line.eeff) * f_top)        # the longest section exact to f_top
+    n = min(max(int(math.ceil(length / piece)), 1), MAX_SECTIONS)
+    seg = length / n
+    nodes = [a] + [ckt.internal("track") for _ in range(n - 1)] + [b]
+    for k in range(n):
+        mid = ckt.internal("track")
+        ckt.r(nodes[k], mid, max(float(r[0]) * seg, 1e-6))
+        ckt.l(mid, nodes[k + 1], lp * seg, "track")
+        ckt.c(nodes[k], ckt.ground, cp * seg / 2)
+        ckt.c(nodes[k + 1], ckt.ground, cp * seg / 2)
+    if seg > piece and "long tracks" not in " ".join(notes):
+        exact_to = SHORT_TRACK * C0 / (math.sqrt(line.eeff) * seg)
+        notes.append(f"long tracks as {MAX_SECTIONS} π sections each: exact below {exact_to / 1e6:.3g} MHz")
 
 
 def _gain_block(ckt: Circuit, name: str, inp: str, out: str, prm: dict):

@@ -362,7 +362,59 @@ def _route(rr, rules) -> list[Kpi]:
         m = rr.worst["margin_db"]
         out.append(("radiated margin", f"{m:+.1f} dB", f"@ {rr.worst['f'] / 1e6:.4g} MHz",
                     _margin_status(m, warn_db), "worst harmonic against the radiated limit (negative: over)"))
+    out += _receiver_tiles(rr, rules)
     return out
+
+
+def _receiver_tiles(rr, rules) -> list[Kpi]:
+    """A signal route's receiver: the driver's real edge there (RouteResult.edges [A132]): the overshoot (the worst
+    receiver), its rise against the driver's and when it settles."""
+    from ..components.values import format_si
+    edges = list(getattr(rr, "edges", None) or [])
+    if not edges:
+        return []
+
+    def over(e):
+        """An edge's overshoot in % (0 when it has none, or no final level: AC-coupled)."""
+        return e["metrics"].get("overshoot_pct") or 0.0
+    e = max(edges, key=over)
+    m = e["metrics"]
+    name = e["name"].split("→")[-1].strip()
+    limit = getattr(rules, "signal_overshoot_pct", 10.0)
+    high = e["low"] + e["swing"]
+    def t(x):
+        """A time in words, 3 digits ("2.6 ns")."""
+        return format_si(float(f"{x:.3g}"), "s")
+    settles = m.get("settling")
+    lin = e.get("linear_final")
+    if e.get("held") and lin is not None and abs(lin - m["v_final"]) > 0.05 * max(e["swing"], 1e-9):
+        return [("at the receiver", f"held at {m['v_final']:.3g} V", f"{name}: an op-amp's supply limit "
+                 f"(unheld: {lin:.3g} V)", "warn",
+                 "the driver's edge at the receiver with the path's op-amps held within their supplies: an output "
+                 "runs into its rail, so the receiver sits there; the linear circuit would settle at the level in "
+                 "brackets (an inverting stage on a single supply, or too much gain for the supply)")]
+    if m.get("rise") is None:               # AC-coupled (no final level): its peak, and when it has decayed
+        return [("at the receiver", f"{m['v_peak']:.3g} V peak",
+                 f"{name}: AC-coupled" + (f", decays in {t(settles)}" if settles else ""), "",
+                 "the driver's edge at the receiver: the path blocks DC (a series capacitor), so the edge arrives "
+                 "as a peak that decays")]
+    if e.get("unlimited"):                  # an op-amp with no known supply: a level no real output reaches
+        return [("at the receiver", "supply unknown", f"{name}: an op-amp's output is not held (linear "
+                 f"{m['v_final']:.3g} V)", "warn",
+                 "the driver's edge at the receiver through the path's op-amp, linear: its supply pins are not on "
+                 "known rails, so its output is not held within them and this level may be one it cannot reach. "
+                 "Name the supply rails (a net with its voltage in the name, or safety: voltages) to see the real "
+                 "edge")]
+    past = max(m["v_peak"] - high, e["low"] - m["v_min"], 0.0)
+    sub = (f"{name}: rise {t(m['rise'])} (driver {t(m['t_r_in'])})"
+           + (f", settles {t(settles)}" if settles else ""))
+    tip = ("the driver's real edge (its rise time and swing) at the receiver, from the path's circuit: overshoot over "
+           "the final level, the 10-90 % rise, the settling into ±2 %"
+           + (f". It peaks {past:.2g} V past the driver's rail: in a real receiver its input clamps (ESD diodes) "
+              "carry that, and the ringing is the path's (a series resistor at the driver near Z0 minus the driver's "
+              "own resistance damps it)" if past > 0.05 else ""))
+    st = "warn" if over(e) > limit else "ok"
+    return [("at the receiver", f"{over(e):+.0f} % overshoot" if over(e) else "no overshoot", sub, st, tip)]
 
 
 def _bridge(b, rules) -> list[Kpi]:

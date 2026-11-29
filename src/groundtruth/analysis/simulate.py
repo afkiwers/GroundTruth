@@ -142,6 +142,9 @@ class RouteResult:
     path: dict = field(default_factory=dict)              # the signal path at the worst harmonic (path_summary)
     responses: list = field(default_factory=list)         # Bode / pole-zero responses (analysis/transfer.Response)
     emissions: list[dict] = field(default_factory=list)
+    # the receivers' answer to the driver's real edge, in volts (transfer.edge_response): one per receiver
+    # response, {"name", "t", "v", "metrics", "t_r", "swing", "low"} [A132]
+    edges: list = field(default_factory=list)
     limit_name: str = ""                      # the radiated limit the emissions are judged against, in words
     limit_spec: object = None                 # and that limit itself (a CISPR 32 class, or emi.RadiatedLimit): the plot
     worst: Optional[dict] = None
@@ -158,6 +161,7 @@ class RouteResult:
         skip = ("grid", "layer_grids", "sheet_current", "sheet_vectors", "terminal_vectors", "section", "board_maps")
         d = {k: v for k, v in self.__dict__.items() if k not in skip}
         d["responses"] = [r.summary() for r in getattr(self, "responses", ())]
+        d["edges"] = [_plain_edge(e) for e in getattr(self, "edges", ())]
         if d.get("limit_spec") is not None and not isinstance(d["limit_spec"], str):
             import dataclasses
             d["limit_spec"] = dataclasses.asdict(d["limit_spec"])      # a user / RE102 limit as plain data
@@ -3052,6 +3056,127 @@ def route_model_fallback(setups: list) -> list:
     return out
 
 
+def _plain_edge(e: dict, points: int = 400) -> dict:
+    """A receiver edge (receiver_edges) as JSON data: its figures and the curve decimated to `points`."""
+    t, v = np.asarray(e["t"]), np.asarray(e["v"])
+    k = np.unique(np.linspace(0, len(t) - 1, min(points, len(t))).astype(int))
+    return {**{key: e[key] for key in ("name", "metrics", "t_r", "swing", "low", "held", "unlimited", "linear_final", "fall") if key in e},
+            "t": [float(t[i]) for i in k], "v": [float(v[i]) for i in k]}
+
+
+def receiver_edges(responses: list, spec, path: Optional[dict] = None) -> list:
+    """Each receiver's answer to the driver's real rising edge (transfer.edge_response), in volts: from every
+    response through the path to a receiver ("NET: DRIVER → RECEIVER", a voltage ratio with a step), the edge of the
+    net's rise_time and its swing (amplitude_v above offset_v). Where the path's op-amps have known supplies the step
+    in volts with their outputs held within them (step["large"], analysis/swing.py) is the one ramped (the ramp's
+    average over a held stretch is approximate: the hold is not linear); an op-amp without known supplies leaves the
+    edge unlimited, and the edge says so ("unlimited": a level a real output cannot reach)."""
+    from .transfer import edge_response
+    amps = [e for e in (path or {}).get("elements", ()) if e.get("kind") == "amp"]
+    out = []
+    for r in responses:
+        st = getattr(r, "step", None)
+        if not st or getattr(r, "quantity", "") == "impedance" or getattr(r, "margin", None) or "→" not in r.name:
+            continue
+        lg = st.get("large")
+        if lg:                                  # in volts, the outputs held within their supplies
+            y = np.asarray(lg["y"], float)
+            y0 = float(y[0])
+            held = {"t": lg["t"], "y": y - y0, "metrics": {"final": float(lg["final"]) - y0}}
+            e = edge_response(held, spec.rise_time, 1.0, y0)
+            if e is not None:
+                e["swing"], e["low"] = spec.amplitude_v, spec.offset_v or 0.0     # the driver's, for the plot
+                e["held"] = list(lg.get("rails") or ())
+                fin = (st.get("metrics") or {}).get("final")
+                if fin is not None:             # where the unheld circuit would settle, in volts
+                    e["linear_final"] = (spec.offset_v or 0.0) + spec.amplitude_v * float(fin)
+        else:
+            e = edge_response(st, spec.rise_time, spec.amplitude_v, spec.offset_v or 0.0)
+            if e is not None and amps:
+                e["unlimited"] = True           # an op-amp in the path with no known supply: not held
+            if e is not None and spec.fall_time and spec.fall_time != spec.rise_time:
+                # the falling edge: the same linear path, ramped over fall_time, mirrored (its overshoot is the
+                # undershoot below the low level); kept when it rings more than the rising one
+                f = edge_response(st, spec.fall_time, spec.amplitude_v, spec.offset_v or 0.0)
+                if f is not None:
+                    e["fall"] = {"metrics": f["metrics"], "t_r": f["t_r"]}
+        if e is not None:
+            out.append({"name": r.name, **e})
+    return out
+
+
+LIGHT_C = 299_792_458.0      # m/s
+DAMPED_ZETA = 0.6            # the damping a fix aims at: ~10 % overshoot for a second-order step [Ogata 2010]
+
+
+def line_delay(res) -> float:
+    """The one-way delay (s) of the line the driver sees: Σ length·√εeff / c over the path's line stretches from the
+    driver up to its first part (RouteResult.path elements; a series part ends the line a reflection rings on)."""
+    t = 0.0
+    for e in (res.path or {}).get("elements", ()):
+        if e.get("kind") != "line":
+            break
+        t += e["length_mm"] * 1e-3 * math.sqrt(max(e.get("eeff") or 1.0, 1.0)) / LIGHT_C
+    return t
+
+
+def ringing_period(e: dict) -> float:
+    """The period (s) of a receiver edge's ringing: twice the time from its peak to the next minimum below the
+    final level (0 when it does not ring)."""
+    t, v = np.asarray(e["t"]), np.asarray(e["v"])
+    m = e["metrics"]
+    fin = m.get("v_final")
+    k = int(np.argmax(v))
+    if fin is None or k >= len(v) - 2:
+        return 0.0
+    after = v[k:] - fin
+    below = np.nonzero(after < 0)[0]
+    if not len(below):
+        return 0.0
+    j = k + int(below[0])
+    j = j + int(np.argmin(v[j:j + max(len(v) // 4, 2)]))
+    return 2 * float(t[j] - t[k])
+
+
+def overshoot_text(res, e: dict, spec, a) -> str:
+    """A signal_overshoot issue's message: the receiver's overshoot with the driver's real edge, and what damps it
+    [A133]. A line electrically long for the edge (2·t_d > t_r / 2 [Johnson 1993], t_d its delay from the driver to the
+    first part) that rings at its round trip (a period within 2-8 t_d) rings by reflection: a series resistance at
+    the driver of Z0 in all (Z0 less the driver's and the series parts' already there) matches it. Otherwise it rings
+    as a lumped LC: its damping ζ, read from the overshoot p (ζ = −ln p / √(π² + ln² p) [Ogata 2010]), grows in
+    proportion to the series resistance, so R_total · DAMPED_ZETA / ζ brings it to about 10 %."""
+    from ..components.values import format_si
+    m = e["metrics"]
+    p = (m["overshoot_pct"] or 0.0) / 100
+    name = e["name"].split(": ", 1)[-1]
+    t_r, which = e["t_r"], e.get("edge", "rising")
+    head = (f"{name}: the driver's {format_si(float(f'{t_r:.3g}'), 's')} {which} edge "
+            f"overshoots {m['overshoot_pct']:.0f} % at the receiver ("
+            + (f"to {e['low'] - m['overshoot_pct'] / 100 * e['swing']:.2f} V, below its low level"
+               if which == "falling" else f"peak {m['v_peak']:.2f} V")
+            + f" on a {e['swing']:.3g} V swing)")
+    r_drv = spec.driver_ohms if spec.driver_ohms is not None else a.driver_ohms
+    r_now = r_drv + (res.series_ohms or 0.0)
+    t_d = line_delay(res)
+    period = ringing_period(e)
+    if t_d > 0 and 2 * t_d > e["t_r"] / 2 and res.z0 and 2 * t_d <= period <= 8 * t_d:
+        r_add = res.z0 - r_now
+        fix = (f"about {r_add:.0f} Ω more in series at the driver (Z0 {res.z0:.0f} Ω in all; now {r_now:.0f} Ω)"
+               if r_add > 1 else f"the series resistance is already Z0 ({r_now:.0f} Ω): a termination at the "
+               "receiver instead")
+        return (head + f"; the line is electrically long for the edge (2·t_d {format_si(float(f'{2 * t_d:.3g}'), 's')}"
+                f" > t_r/2) and rings at its round trip: by reflection. {fix[0].upper() + fix[1:]} matches it")
+    if 0 < p < 1:
+        zeta = -math.log(p) / math.sqrt(math.pi ** 2 + math.log(p) ** 2)
+        r_new = r_now * DAMPED_ZETA / zeta
+        ring = (f"its ringing ({format_si(float(f'{1 / period:.3g}'), 'Hz')}) is an LC's, not the line's round trip"
+                if period > 0 else "it rings as an LC")
+        return (head + f"; {ring} (damping ζ ≈ {zeta:.2f}): about "
+                f"{r_new:.0f} Ω in series in all (now {r_now:.0f} Ω: driver and series parts) damps it to ~10 %, "
+                "or less inductance in the path")
+    return head
+
+
 def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     """Ideal reference, emissions, layer shares, transfers and Tier 2 issues from the solved frequencies."""
     config = model.config
@@ -3129,6 +3254,7 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
         res.path = path_summary(*setup.path, res.worst["f"] if res.worst else float(freqs[0]))
     if setup.response_fn is not None:
         res.responses = path_responses(setup, res.net, model)
+        res.edges = receiver_edges(res.responses, setup.spec, res.path)
 
     # Plane resonance: strongest rise of the loop moment over its low-frequency value
     if setup.cavity is not None and len(fs) > 1:
@@ -3385,6 +3511,17 @@ def _route_issues(setup: RouteSetup, rules, a):
                     details=dict(r))
     unsolved_issue(setup, rules, f"{route.driver.pin}→{route.receiver.pin}", loc, res.reference_layer,
                    f"unsolved:{key_base}")
+    # each receiver's rising edge, and its falling edge where fall_time differs (mirrored: the same overshoot
+    # below the low level); the worst of them
+    cands = [e for e in res.edges if not e.get("unlimited")]
+    cands += [{**e, "metrics": e["fall"]["metrics"], "t_r": e["fall"]["t_r"], "edge": "falling"}
+              for e in res.edges if e.get("fall") and not e.get("unlimited")]
+    worst_edge = max(cands, key=lambda e: e["metrics"].get("overshoot_pct") or 0.0, default=None)
+    if worst_edge and (worst_edge["metrics"].get("overshoot_pct") or 0.0) > rules.signal_overshoot_pct:
+        setup.issue(rules, "signal_overshoot", overshoot_text(res, worst_edge, setup.spec, a), loc,
+                    layer=res.reference_layer, key=f"overshoot:{key_base}",
+                    details={k: worst_edge["metrics"].get(k) for k in ("overshoot_pct", "v_peak", "rise",
+                                                                       "settling")})
     if res.worst is not None and res.worst["margin_db"] < rules.emi_margin_db:
         w = res.worst
         sev = "error" if w["margin_db"] < 0 else "warning"

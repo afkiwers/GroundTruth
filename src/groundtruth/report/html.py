@@ -875,6 +875,11 @@ def _net(board, rr, issues, warn, figs, view3d) -> str:
                          f"{rr.net}: the return current layer by layer along the route, driver on the left"))
     else:
         figs.done += 1
+    if getattr(rr, "edges", None):          # the receivers: the driver's real edge there [A132]
+        from .formats import edge_line
+        from .plots import draw_edges
+        body.append(_img(figs.png(f"{rr.net} receiver", draw_edges, rr, size=(9.5, 3.4)),
+                         f"{rr.net}: " + "; ".join(edge_line(x) for x in rr.edges)))
     if rr.transfers:
         body.append("<h4>Where the return current changes layer or net</h4>" + _table(
             ["Via / part / plane pair", "Layers", "#Share of the return", "#Where"],

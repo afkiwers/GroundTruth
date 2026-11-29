@@ -115,6 +115,7 @@ thermal and what-if keys are in [power.md](power.md) and [plugin.md](plugin.md#f
 | `rules.emi_margin_db` | 6.0 | `emi_margin` and `conducted_emission` when the margin to the limit is below this (an error below 0 dB). |
 | `rules.resonance_db` | 10.0 | `plane_resonance` when a plane resonance raises the loop moment this much over its value at the fundamental. |
 | `rules.overshoot_warning`, `rules.overshoot_error` | 0.25, 0.5 | `hot_loop`: switch-node overshoot as a fraction of the rail voltage. |
+| `rules.signal_overshoot_pct` | 10 | `signal_overshoot`: a signal's overshoot at its receiver with the driver's real edge, in %. |
 | `rules.current_density_warning`, `rules.current_density_error` | 50, 100 | `current_density` in A/mm² (copper averaged over 1 mm, via plating). |
 | `rules.via_load_warning`, `rules.via_load_error` | 100, 150 | `via_overload` in % of a via's IPC-2221 capacity. |
 | `rules.severity` | `{}` | Per-check severity override (see "Checks and severities"). |
@@ -190,6 +191,7 @@ rules above decide.
 | `opamp_stability` | warning / error | An op-amp's loop has less than 45° of phase margin (it rings); below 20° an error (close to oscillating). Give the op-amp `PM` or `Fp2` for its second pole: with one pole the margin is always near 90°. |
 | `output_saturation` | warning / info | An op-amp's output would pass its supply's limits (less its `Output Swing High` / `Low` fields; rail to rail without them) at the driver's low or high level (`offset_v`, `offset_v + amplitude_v`): it clips; the message gives the voltage it would need and the driver's range that stays linear. Only during the step (an overshoot cut at the rail): info. |
 | `emi_margin` | warning / error | Radiated estimate within `emi_margin_db` of the limit / over it (routes and hot loops). |
+| `signal_overshoot` | warning | A signal overshoots its final level at a receiver by more than `signal_overshoot_pct` with the driver's real edge; the message says what damps it. |
 | `band_unsolved` | warning | A solve did not converge and the band above the last solved frequency is held at its value there, not computed: a plane resonance in it would be missed. Simulate again at another resolution. |
 | `hot_loop` | warning / error | Switch-node overshoot over `overshoot_warning` / `overshoot_error`. |
 | `conducted_emission` | warning / error | Conducted estimate at the input (differential or common mode) within `emi_margin_db` of the limit / over it. |

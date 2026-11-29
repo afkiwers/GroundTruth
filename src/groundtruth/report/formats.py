@@ -538,6 +538,28 @@ def si_text(si) -> list[str]:
     return out
 
 
+def edge_line(e: dict) -> str:
+    """A receiver edge (RouteResult.edges [A132]) in words: its overshoot, rise against the driver's and settling;
+    held at an op-amp's rail, or unlimited (an op-amp's supply unknown), said so."""
+    from ..components.values import format_si
+    m = e["metrics"]
+    name = e["name"].split(": ", 1)[-1]
+
+    def t(x):
+        """A time in words, 3 digits."""
+        return format_si(float(f"{x:.3g}"), "s")
+    if e.get("unlimited"):
+        return f"{name}: {m['v_final']:.3g} V, linear (an op-amp's supply is not known: its output is not held)"
+    lin = e.get("linear_final")
+    if e.get("held") and lin is not None and abs(lin - m["v_final"]) > 0.05 * max(e["swing"], 1e-9):
+        return f"{name}: held at {m['v_final']:.3g} V by an op-amp's supply (unheld {lin:.3g} V)"
+    if m.get("rise") is None:
+        return f"{name}: AC-coupled, peak {m['v_peak']:.3g} V" + (f", decays in {t(m['settling'])}"
+                                                                  if m.get("settling") else "")
+    return (f"{name}: overshoot {m.get('overshoot_pct') or 0:.0f} % (peak {m['v_peak']:.3g} V), rise {t(m['rise'])} "
+            f"(driver {t(m['t_r_in'])})" + (f", settles in {t(m['settling'])}" if m.get("settling") else ""))
+
+
 def to_text(issues: list[Issue], routes: list = (), warnings: list[str] = (), converters: list = (),
             dc_loads: list = (), pdn: list = (), si=None) -> str:
     """The console report: the board's notes, each power stage, DC load and route with its key figures, then the
@@ -589,6 +611,8 @@ def to_text(issues: list[Issue], routes: list = (), warnings: list[str] = (), co
                 continue
             lines.append(f"    transfer: {t['name']} ({'→'.join(t['layers'])}) carries {amount} "
                          f"the signal current, {t['distance_mm']:.1f} mm from the route")
+        for x in getattr(rr, "edges", ()) or ():
+            lines.append(f"    at the receiver: {edge_line(x)}")
         for n in rr.notes:
             lines.append(f"    note: {n}")
     for k, i in enumerate(issues, 1):

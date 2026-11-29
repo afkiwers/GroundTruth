@@ -29,6 +29,8 @@ CHECKS: dict[str, tuple[str, str]] = {
     "output_saturation": ("warning", "An op-amp's output would pass its supply's limits over the path's signal: it "
                                      "clips (its Output Swing, rail to rail by default)"),
     "emi_margin": ("warning", "Estimated radiated emission close to or above the limit"),
+    "signal_overshoot": ("warning", "A signal overshoots at its receiver (the driver's real edge through the "
+                                     "path): it rings"),
     "band_unsolved": ("warning", "Part of the radiated band could not be solved (emission held, not computed)"),
     "dc_unsolved": ("warning", "A power stage's DC path could not be solved (left out of its loss, input current and "
                                "heat)"),
