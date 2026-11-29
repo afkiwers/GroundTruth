@@ -1459,7 +1459,7 @@ class ResultsPanel(wx.Panel):
         width (plots.heatmap_height_in: no empty bands above and below them); the cross-section (a route's, when
         ticked) and the spectrum have heights of their own (plots.section_height_in, SPECTRUM_IN); all as wide as
         the page. The page then scrolls over all of them."""
-        from ..report.plots import STEP_IN, heatmap_height_in, section_height_in
+        from ..report.plots import STEP_IN, heatmap_height_in, section_height_in, spectrum_height_in
         w, h = self.page.GetClientSize()
         inch = self._px(1.0)
         if rr.kind in CURVE_KINDS:              # the curves: the page's height, as a map would get at most
@@ -1475,7 +1475,7 @@ class ResultsPanel(wx.Panel):
                    (self.canvas3, (self._px(STEP_IN) if rr.kind in ("bode", "pdn") else
                                    self._px(section_height_in(self.board, rr, w / inch))) if self.canvas3.IsShown() else 120),
                    (self.canvas4, self._px(STEP_IN) if self.canvas4.IsShown() else 120),
-                   (self.canvas2, self._px(SPECTRUM_IN)))
+                   (self.canvas2, self._px(spectrum_height_in(rr, SPECTRUM_IN))))
         for c, h in heights:
             if c.GetMinSize().height != h:
                 c.SetMinSize((self.FromDIP(150), h))

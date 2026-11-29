@@ -362,9 +362,25 @@ def _route(rr, rules) -> list[Kpi]:
         m = rr.worst["margin_db"]
         out.append(("radiated margin", f"{m:+.1f} dB", f"@ {rr.worst['f'] / 1e6:.4g} MHz",
                     _margin_status(m, warn_db), "worst harmonic against the radiated limit (negative: over)"))
+    out += _split_tiles(rr)
     out += _line_tiles(rr)
     out += _receiver_tiles(rr, rules)
     return out
+
+
+def _split_tiles(rr) -> list[Kpi]:
+    """Where a signal route's emission comes from (RouteResult.emission_split [A135]): the stretch that stands out,
+    or spread along it; and what a 2x slower edge gains at the worst harmonic."""
+    from ..report.formats import split_line
+    sp = getattr(rr, "emission_split", None)
+    if not sp:
+        return []
+    top = sp.get("top") or []
+    value = f"{top[0]['share'] * 100:.0f} % {top[0]['what']}" if top else "spread along the route"
+    sl = sp.get("slower")
+    sub = (f"a 2x slower edge: {sl['gain_db']:+.1f} dB" if sl and sl["gain_db"] >= 0.5 else
+           "a slower edge gains little (the worst harmonic is below its corner)" if sl else "")
+    return [("emission from", value, sub, "", split_line(sp))]
 
 
 def _line_tiles(rr) -> list[Kpi]:

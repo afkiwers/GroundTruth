@@ -917,7 +917,8 @@ def _net(board, rr, issues, warn, figs, view3d) -> str:
                     f"<p class='note'>current into the path {path['i_in_ma']:.3g} mA, mean along it "
                     f"{path['i_mean_ma']:.3g} mA, at the receivers {path['v_end_v']:.3g} V (per harmonic)</p>"
                     + _table(["Stretch / part", "What", "#|Z|", "#Length (mm)"], rows, sort=False))
-    body.append(_img(figs.png(f"{rr.net} spectrum", draw_spectrum, rr, size=(9.5, 3.4)),
+    from .plots import spectrum_height_in
+    body.append(_img(figs.png(f"{rr.net} spectrum", draw_spectrum, rr, size=(9.5, spectrum_height_in(rr, 3.4))),
                      f"{rr.net}: radiated estimate per harmonic against the limit"))
     body.append(_responses(rr.net, getattr(rr, "responses", ()), figs))
     body.append(_notes(rr.notes))

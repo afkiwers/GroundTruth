@@ -538,6 +538,18 @@ def si_text(si) -> list[str]:
     return out
 
 
+def split_line(sp: dict) -> str:
+    """Where a route's emission comes from (RouteResult.emission_split [A135]) in words: the stretches that stand out
+    (or spread along it) and what a 2x slower edge gains."""
+    top = sp.get("top") or []
+    where = ("; ".join(f"{t['share'] * 100:.0f} % from {t['what']} ({t['s0']:.0f}-{t['s1']:.0f} mm)" for t in top)
+             if top else "spread evenly along the route (no stretch over twice an even share)")
+    sl = sp.get("slower")
+    slow = (f"; a 2x slower edge: worst margin {sl['worst_db']:+.1f} dB ({sl['gain_db']:+.1f} dB, at "
+            f"{sl['f'] / 1e6:.4g} MHz)" if sl else "")
+    return f"the loop moment at {sp['f'] / 1e6:.4g} MHz: {where}{slow}"
+
+
 def edge_line(e: dict) -> str:
     """A receiver edge (RouteResult.edges [A132]) in words: its overshoot, rise against the driver's and settling;
     held at an op-amp's rail, or unlimited (an op-amp's supply unknown), said so."""
@@ -619,6 +631,8 @@ def to_text(issues: list[Issue], routes: list = (), warnings: list[str] = (), co
                          f"{ln['eeff']:.2f}, delay {ln['t_d'] * 1e12:.0f} ps, "
                          + (f"long for the edge{gs}, {ln['gamma_load']:+.2f} at the receiver" if ln["long"]
                             else "short for the edge"))
+        if getattr(rr, "emission_split", None):
+            lines.append(f"    emission from: {split_line(rr.emission_split)}")
         for x in getattr(rr, "edges", ()) or ():
             lines.append(f"    at the receiver: {edge_line(x)}")
         for n in rr.notes:

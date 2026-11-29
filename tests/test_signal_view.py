@@ -120,3 +120,36 @@ def test_the_line_is_the_receivers_segment_with_its_series_r_and_termination():
     assert ln["from"] == "L1" and ln["gamma_source"] is None and ln["load_ohms"] == pytest.approx(50.0)
     z = ln["z0_max"]
     assert ln["gamma_load"] == pytest.approx((50 - z) / (50 + z))
+
+
+def test_the_moment_split_adds_up_and_finds_the_layer_change(tmp_path):
+    """[A135] On a single-plane microstrip the pieces add up to the solver's moment (to rounding) and the loop is
+    spread evenly (each of the 40 stretches near 2.5 %); at a layer change the stretch there carries more the farther
+    its stitching via is (0.8 mm against 8 mm), and is named."""
+    from boardgen import layer_change_board, microstrip_board
+    from conftest import make
+    from groundtruth.analysis.simulate import simulate
+    board, sc, _ = make(tmp_path, microstrip_board(), "ms")
+    sp = simulate(board, sc.config).routes[0].emission_split
+    assert sp["check"] < 1e-9 and sum(sp["share"]) == pytest.approx(1.0)
+    assert max(sp["share"]) < 2 / len(sp["share"]) and not sp["top"]
+    at = {}
+    for dist in (0.8, 8.0):
+        (tmp_path / str(dist)).mkdir()
+        board, sc, _ = make(tmp_path / str(dist), layer_change_board(dist), "lc")
+        sp = simulate(board, sc.config).routes[0].emission_split
+        e = np.asarray(sp["edges_mm"])
+        at[dist] = sum(v for v, a, b in zip(sp["share"], e[:-1], e[1:]) if a < 16.0 and b > 14.0)
+        assert sp["check"] < 0.05                     # screened planes' faces at their layer's height
+    assert at[8.0] > at[0.8] + 0.05
+    assert any("layer change" in t["what"] for t in sp["top"])
+
+
+def test_a_slower_edge_gains_six_db_above_its_corner():
+    """[A135] Doubling the rise time: −20·log 2 = 6 dB at a harmonic above both corners (1/(π t_r) and 1/(2π t_r)),
+    nothing below them."""
+    from groundtruth.analysis.emission_split import edge_gain_db
+    hi = edge_gain_db([{"f": 1e9, "margin_db": 3.0}], 1e-9)
+    assert hi["gain_db"] == pytest.approx(20 * math.log10(2), abs=1e-9) and hi["worst_db"] == pytest.approx(3 + 6.0206)
+    lo = edge_gain_db([{"f": 10e6, "margin_db": 3.0}], 1e-9)
+    assert lo["gain_db"] == pytest.approx(0.0, abs=1e-9)

@@ -1083,7 +1083,12 @@ def draw_spectrum(fig: Figure, rr: RouteResult) -> None:
     if rr.kind == "converter":
         _converter_spectrum(fig, rr)
         return
-    ax = fig.add_subplot(111)
+    split = getattr(rr, "emission_split", None) if rr.kind == "route" else None
+    if split:                                 # the spectrum over where along the route it comes from [A135]
+        gs = fig.add_gridspec(2, 1, height_ratios=[2.2, 1.0])
+        ax = fig.add_subplot(gs[0])
+    else:
+        ax = fig.add_subplot(111)
     rows = rr.emissions
     if not rows:
         ax.set_axis_off()
@@ -1103,7 +1108,50 @@ def draw_spectrum(fig: Figure, rr: RouteResult) -> None:
     w_in, h_in = fig.get_size_inches()
     left_in, right_in = _lh(FS_TEXT) + _width_in("−100", FS_TICK) + 0.24, 0.25
     header = _title_and_key(ax, f"{rr.net}: differential-mode emission estimate", w_in - left_in - right_in)
-    _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + 0.08, header + 0.06)
+    if not split:
+        _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + 0.08, header + 0.06)
+        return
+    ax2 = fig.add_subplot(gs[1])
+    _draw_split(ax2, split)
+    gap_in = 0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.12          # the spectrum's tick labels, the bars' title
+    plot_h = max(h_in - header - 0.06 - (0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.08) - gap_in, 0.5)
+    _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.08, header + 0.06,
+            hspace=gap_in / (plot_h / 2))
+
+
+def spectrum_height_in(rr, base: float) -> float:
+    """The spectrum figure's height (inches): `base`, half as much again for a route with its emission split below."""
+    return base * 1.5 if rr is not None and rr.kind == "route" and getattr(rr, "emission_split", None) else base
+
+
+def _draw_split(ax, split: dict) -> None:
+    """Where along the route the radiating loop is (RouteResult.emission_split [A135]): each stretch's share of the
+    loop moment as a bar against the position along the route, an even share dotted, the stretches that stand out
+    named."""
+    e = np.asarray(split["edges_mm"])
+    sh = np.asarray(split["share"]) * 100
+    mid, w = 0.5 * (e[:-1] + e[1:]), np.diff(e)
+    even = 100.0 / len(sh)
+    colours = ["#d62728" if v > 2 * even else "#1f77b4" for v in sh]
+    ax.bar(mid, sh, width=w * 0.9, color=colours)
+    ax.axhline(even, color="#7f7f7f", lw=0.7, ls=":")
+    top_v = max(float(np.max(sh)), even) if len(sh) else even
+    ax.set_ylim(min(0.0, float(np.min(sh)) * 1.2), top_v * 1.5)         # room for the names above the bars
+    length = float(e[-1])
+    for t in split.get("top", ()):
+        x = 0.5 * (t["s0"] + t["s1"])
+        y = float(np.max(sh[(mid >= t["s0"]) & (mid <= t["s1"])])) if np.any((mid >= t["s0"]) & (mid <= t["s1"]))             else t["share"] * 100
+        right = x > 0.6 * length                       # near the receiver: written leftwards, inside the plot
+        ax.annotate(f"{t['share'] * 100:.0f} % {t['what']}", (x, y), xytext=(-3 if right else 3, 2),
+                    textcoords="offset points", ha="right" if right else "left", fontsize=FS_TICK,
+                    color="#d62728", annotation_clip=True)
+    ax.set_xlim(0, length)
+    ax.set_xlabel("mm along the route, driver to receiver", fontsize=FS_TEXT)
+    ax.set_ylabel("% of m", fontsize=FS_TEXT)
+    ax.set_title(f"where it radiates from (loop moment by stretch, @ {split['f'] / 1e6:.4g} MHz; dotted: an even "
+                 "share)", fontsize=FS_TEXT, loc="left")
+    ax.tick_params(labelsize=FS_TICK)
+    ax.grid(True, axis="y", alpha=0.3)
 
 
 SECTION_NONE = "no cross-section: this view has no signal route"

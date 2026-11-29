@@ -14,6 +14,12 @@ A class II ceramic (X7R, X5R …) loses capacitance as the DC voltage across it 
 
 ## A signal at its receiver
 
+**Where the emission comes from.** Each signal path's view splits its loop moment at the worst harmonic into 40
+stretches along the route (`emission_split` in the JSON, [A135]), names any stretch over twice an even share (a
+layer change, the driver's or receiver's end), and says what a 2× slower edge would gain at the worst harmonic
+(the trapezoid envelope: 6 dB above its corner 1/(π t_r)). A layer change on a 4-layer board with its stitching via
+8 mm away: 29 % from the layer change (16 % with it at 0.8 mm); a plain trace: 2.5 % per stretch.
+
 **The line.** Each signal path's tile and report give its line (`line` in the JSON, [A134]): length, Z0 (a range
 over its stretches), εeff, the one-way delay, and whether it is long for the edge (t_d > t_r/6: a transmission
 line) with the reflection coefficient at the driver and at the receiver. It is the line the receiver hangs on:

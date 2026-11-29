@@ -148,6 +148,9 @@ class RouteResult:
     # the line the signal travels (line_properties): Z0 range, εeff, delay, electrical length against the edge,
     # the reflection coefficients at the driver and at the receiver [A134]
     line: Optional[dict] = None
+    # where the radiating loop is (emission_split.split_moment at the worst harmonic's nearest fine solve): the
+    # stretches' shares along the route, the largest named, and what a 2x slower edge gains [A135]
+    emission_split: Optional[dict] = None
     limit_name: str = ""                      # the radiated limit the emissions are judged against, in words
     limit_spec: object = None                 # and that limit itself (a CISPR 32 class, or emi.RadiatedLimit): the plot
     worst: Optional[dict] = None
@@ -3219,6 +3222,29 @@ def line_properties(res, spec, config) -> Optional[dict]:
             "t_d_path": sum(x["t_d"] for x in segs), "segments": len(segs)}
 
 
+def emission_split_of(setup, res) -> Optional[dict]:
+    """The route's radiating moment split along it (emission_split.split_moment) at the fine model's solve nearest the
+    worst harmonic, its largest stretches named by the layer changes there, and the gain of a 2x slower edge
+    (edge_gain_db) [A135]; None without a solve or a worst harmonic."""
+    from .emission_split import edge_gain_db, split_moment, top_stretches
+    sols = setup.fine.ok() if setup.fine is not None else {}
+    if not sols or res.worst is None:
+        return None
+    f = min(sols, key=lambda x: abs(math.log(x / res.worst["f"])))
+    g0 = setup.fine.build.grids[0]
+    try:
+        sp = split_moment(setup.fine.exc.stack, setup.fine.exc.trace, sols[f], (g0.x0, g0.y0), res.route_xy)
+    except (ValueError, IndexError, AttributeError):    # a model this cannot read: no split, the rest stands
+        sp = None
+    if sp is None:
+        return None
+    feats = [(s, f"the layer change {a}→{b}") for s, a, b in (res.section or {}).get("vias", ())]
+    feats += [(0.0, "the driver's end (its pin and return)"), (sp["length_mm"], "the receiver's end (its pin and "
+                                                                                 "return)")]
+    sp.update(f=f, top=top_stretches(sp, feats), slower=edge_gain_db(res.emissions, setup.spec.rise_time))
+    return sp
+
+
 def ringing_period(e: dict) -> float:
     """The period (s) of a receiver edge's ringing: twice the time from its peak to the next minimum below the
     final level (0 when it does not ring)."""
@@ -3397,6 +3423,7 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     res.terminal_vectors = terminal_vectors(setup.fine.build, rep)
     res.reference_layer = names[int(np.argmax(share))]
     res.section = route_section(rep, setup.fine.build, route, own, corridor_mm(setup.h_mm))
+    res.emission_split = emission_split_of(setup, res)      # after the section: it names its layer changes
     pins = [setup.drv_ret.position, setup.rcv_ret.position]
     res.transfers = transfers(setup.fine.build, setup.fine.exc.stack, rep, route, pins, own)
     if setup.cavity is not None:
