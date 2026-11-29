@@ -16,9 +16,9 @@ What it is read from (no solve; the board and the settings only):
 - **LDOs**: a part with a power_in pad on one rail and a power_out pad on another, not a stage's own part;
 - **series links**: a series pass FET (detect.pass_switches), a 0R / ferrite / fuse, or a shunt up to LINK_MAX_OHM
   between two rails; the side nearer a source feeds the other;
-- **loads**: per rail the ICs drawing from it (pdn.supply_parts; a stage's output connector too), up to LOAD_MAX
-  each, more as one group;
-- **capacitors**: per rail its capacitors to ground grouped by value ("4 × 10 µF"), at most CAP_GROUPS groups.
+- **loads**: per rail the ICs drawing from it (pdn.supply_parts; a stage's output connector too), each in
+  its own box;
+- **capacitors**: per rail its capacitors to ground grouped by value ("4 × 10 µF"), every value its own group and every reference listed.
 """
 from __future__ import annotations
 
@@ -29,9 +29,7 @@ from typing import Optional
 from ..components.values import format_si
 
 LINK_MAX_OHM = 1.0          # a resistor between two rails up to this: a shunt (a series link), not a divider
-LOAD_MAX = 4                # loads of a rail shown one by one; more as one group
-CAP_GROUPS = 3              # capacitor values of a rail shown as groups; the rest as one
-REFS_SHOWN = 4              # references listed in a group before "+n more"
+REFS_PER_LINE = 4           # references per line of a capacitor box (all of them listed, on as many lines as needed)
 CONNECTORS = ("J", "P", "X", "CN", "CON")
 KINDS = ("source", "link", "smps", "ldo", "rail", "load", "caps")
 
@@ -70,10 +68,10 @@ def _prefix(ref: str) -> str:
     return re.match(r"[A-Za-z_]*", ref).group(0).upper()
 
 
-def _refs_text(refs: list) -> str:
-    """References for a box: the first REFS_SHOWN, then "+n more"."""
-    shown = ", ".join(refs[:REFS_SHOWN])
-    return shown + (f" +{len(refs) - REFS_SHOWN} more" if len(refs) > REFS_SHOWN else "")
+def _refs_lines(refs: list) -> list[str]:
+    """Every reference of a box, REFS_PER_LINE to a line (the user: "it should call out every single component";
+    the first four and "+n more" before)."""
+    return [", ".join(refs[k:k + REFS_PER_LINE]) for k in range(0, len(refs), REFS_PER_LINE)]
 
 
 def power_tree(board, config, results=None) -> PowerTree:
@@ -212,29 +210,22 @@ def power_tree(board, config, results=None) -> PowerTree:
         ics += [r for r in sorted(out_connectors | set(plugged)) if r not in ics and r not in stage_parts
                 and board.footprint(r) is not None and any(p.net == net for p in board.footprint(r).pads)]
         ics = list(dict.fromkeys(ics))
-        if len(ics) > LOAD_MAX:
-            tree.nodes.append(TreeNode(f"load:{net}", "load", f"{len(ics)} loads", [_refs_text(ics)], ics, net))
-            tree.edges.append((rail_id(net), f"load:{net}", "power"))
-        else:
-            for ref in ics:
-                fp = board.footprint(ref)
-                nid = f"load:{net}:{ref}"
-                tree.nodes.append(TreeNode(nid, "load", ref, [fp.value if fp is not None else ""], [ref], net))
-                tree.edges.append((rail_id(net), nid, "power"))
+        # every load its own box, however many (the user: "it should call out every single component not say 7
+        # loads"; a group of more than four before)
+        for ref in ics:
+            fp = board.footprint(ref)
+            nid = f"load:{net}:{ref}"
+            tree.nodes.append(TreeNode(nid, "load", ref, [fp.value if fp is not None else ""], [ref], net))
+            tree.edges.append((rail_id(net), nid, "power"))
         groups: dict = {}
         for fp in decaps(board, config, net, ground):
             m = config.model_for(fp.reference)
             c = m.get("C") if m is not None else None
             groups.setdefault(format_si(c, "F") if c else (fp.value or "?"), []).append(fp.reference)
         ordered = sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))
-        rest = [r for _, refs in ordered[CAP_GROUPS:] for r in refs]
-        for k, (value, refs) in enumerate(ordered[:CAP_GROUPS]):
+        for k, (value, refs) in enumerate(ordered):           # every value its own box (no "other" group)
             nid = f"caps:{net}:{k}"
-            tree.nodes.append(TreeNode(nid, "caps", value, [f"{len(refs)} × {value}", _refs_text(refs)], refs, net))
-            tree.edges.append((rail_id(net), nid, "caps"))
-        if rest:
-            nid = f"caps:{net}:rest"
-            tree.nodes.append(TreeNode(nid, "caps", "other", [f"{len(rest)} capacitor{'s' if len(rest) > 1 else ''}", _refs_text(rest)], rest, net))
+            tree.nodes.append(TreeNode(nid, "caps", value, [f"{len(refs)} × {value}"] + _refs_lines(refs), refs, net))
             tree.edges.append((rail_id(net), nid, "caps"))
     unfed = [n.title for n in tree.nodes if n.kind == "rail" and not any(e[1] == n.id for e in tree.edges)]
     if unfed:

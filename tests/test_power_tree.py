@@ -108,3 +108,44 @@ def test_the_report_has_the_power_tree(tmp_path):
     from groundtruth.report import html
     part = html._power_tree(b, cfg, [stage])
     assert "data:image/png;base64," in part and "power tree" in part
+
+
+def test_every_load_has_its_own_box(tmp_path, monkeypatch):
+    """However many ICs a rail feeds, each is its own box with its value (the user: "it should call out every single
+    component not say 7 loads"): seven parts drawing from V18, seven load boxes, no group; the drawing still lays
+    them out without overlaps."""
+    from groundtruth.analysis import pdn as pt
+    from groundtruth.report.power_tree import layout
+    b, cfg = _tree_board(tmp_path)
+    real = pt.supply_parts
+    from types import SimpleNamespace
+    extra = [SimpleNamespace(reference=f"U{90 + k}") for k in range(7)]       # seven ICs on V18
+    
+    monkeypatch.setattr(pt, "supply_parts", lambda board, net, ground: [(fp, None, None) for fp in extra]
+                        if net == "V18" else real(board, net, ground))
+    t = power_tree(b, cfg)
+    loads = [n for n in t.nodes if n.kind == "load" and n.net == "V18"]
+    assert sorted(n.title for n in loads) == sorted(fp.reference for fp in extra)
+    assert all(len(n.refs) == 1 for n in loads)
+    boxes = list(layout(t).values())
+    for i, (x, y, w, h) in enumerate(boxes):
+        for x2, y2, w2, h2 in boxes[i + 1:]:
+            assert x + w <= x2 or x2 + w2 <= x or y + h <= y2 or y2 + h2 <= y, "boxes overlap"
+
+
+def test_every_capacitor_is_named(tmp_path, monkeypatch):
+    """Every capacitor of a rail is named, each value its own box (no "+n more", no "other" group of values), and a
+    load's box carries its value: nine 100 nF and four other values on one rail."""
+    from groundtruth.analysis import pdn
+    from types import SimpleNamespace
+    b, cfg = _tree_board(tmp_path)
+    vals = ["100nF"] * 9 + ["1uF", "2.2uF", "4.7uF", "47pF"]
+    caps = [SimpleNamespace(reference=f"C{200 + k}", value=v) for k, v in enumerate(vals)]
+    monkeypatch.setattr(pdn, "decaps", lambda board, config, net, ground: caps if net == "V18" else [])
+    t = power_tree(b, cfg)
+    boxes = [n for n in t.nodes if n.kind == "caps" and n.net == "V18"]
+    assert len(boxes) == 5 and not any(n.title == "other" for n in boxes)
+    named = [r for n in boxes for line in n.lines[1:] for r in line.split(", ")]
+    assert sorted(named) == sorted(c.reference for c in caps)
+    assert not any("more" in line for n in boxes for line in n.lines)
+    assert t.node("load:V18:U11").lines == [b.footprint("U11").value]
