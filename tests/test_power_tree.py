@@ -149,3 +149,33 @@ def test_every_capacitor_is_named(tmp_path, monkeypatch):
     assert sorted(named) == sorted(c.reference for c in caps)
     assert not any("more" in line for n in boxes for line in n.lines)
     assert t.node("load:V18:U11").lines == [b.footprint("U11").value]
+
+
+def test_switchers_read_from_the_pins():
+    """[A138] A buck IC that is no stage (its SW pin power_out, an inductor from there to the output rail): a
+    converter from its power_in rail to the inductor's far side, the switch node and the inductor kept out, even when
+    its output is also one of its power_in pins (bias); an isolated module (two grounds) from its input to its
+    output rail; an LDO (power_out straight on its rail) is no switcher."""
+    from types import SimpleNamespace as N
+    from groundtruth.analysis.power_tree import _switchers
+
+    def fp(ref, *pads):
+        """A footprint with (net, pin type) pads."""
+        return N(reference=ref, dnp=False, pads=[N(net=x[0], pin_type=x[1], pin_function=x[2] if len(x) > 2 else "")
+                                                 for x in pads])
+    board = N(footprints=[
+        fp("U1", ("VIN", "power_in"), ("GND", "power_in"), ("SW", "power_out"), ("V5", "power_in")),
+        fp("L1", ("SW", "passive"), ("V5", "passive")),
+        fp("U2", ("V5", "power_in"), ("GND", "power_in"), ("GND_ISO", "output"), ("V5ISO", "output")),
+        fp("U3", ("V5", "power_in"), ("GND", "power_in"), ("V33", "power_out")),
+        # an LDO into an LC filter: its output has a capacitor to ground, so it is no switch node
+        fp("U4", ("V5", "power_in"), ("GND", "power_in"), ("V18", "power_out")),
+        fp("L2", ("V18", "passive"), ("V18F", "passive")), fp("C1", ("V18", "passive"), ("GND", "passive")),
+        # a buck with a bias pin on a higher-named rail than its input: the pin named VIN is the input
+        fp("U5", ("+12V", "power_in", "EXTVCC"), ("VBAT", "power_in", "VIN"), ("GND", "power_in"),
+           ("SW2", "power_out", "SW")),
+        fp("L3", ("SW2", "passive"), ("V3", "passive"))])
+    got = _switchers(board, {"GND", "GND_ISO"}, set(), {"VIN", "V5", "SW", "V5ISO", "V33", "V18", "V18F", "+12V",
+                                                         "VBAT", "SW2", "V3"})
+    assert got == {"U1": ("VIN", "V5", "SW", "L1", "buck"), "U2": ("V5", "V5ISO", None, None, "isolated"),
+                   "U5": ("VBAT", "V3", "SW2", "L3", "buck")}

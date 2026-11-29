@@ -148,8 +148,9 @@ its decaps without limit (I·t/C), which is not a dip a real board shows; set `s
 **Power tree.** The tab's (and the Converters tab's) **Power tree…** draws the board's power as a flow chart, read
 from the board and the settings (`analysis/power_tree.py`, `report/power_tree.py`): sources (connectors with a pad
 on a rail and on ground, a stage's input connector), series links (a pass FET, a filter inductor, a 0R or ferrite, a
-shunt up to 1 Ω), the switching stages (SMPS: V out, I out, f_sw, the efficiency at its load after a Simulate) and
-linear regulators (LDO: a part with a `power_in` pin on one rail and a `power_out` pin on another), each rail with its
+shunt up to 1 Ω), the switching stages (SMPS: V out, I out, f_sw, the efficiency at its load after a Simulate; also a
+switching regulator that is no stage: a `power_out` pin through an inductor to another rail, or an isolated module
+with two grounds) and linear regulators (LDO: a part with a `power_in` pin on one rail and a `power_out` pin on another), each rail with its
 voltage, and under it its loads (the ICs drawing from it, an output connector; each in its own box) and its
 capacitors grouped by value. Fit, Refresh, Copy and Save image… (PNG or SVG) in its window.
 
