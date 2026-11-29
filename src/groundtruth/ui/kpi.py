@@ -379,6 +379,9 @@ def _return_tiles(rr) -> list[Kpi]:
     at = f"at {ru['s_mm']:.1f} mm" + (f", {abs(near['s_mm'] - ru['s_mm']):.1f} mm from the layer change "
                                       f"{near['from']}→{near['to']}" if near and abs(near["s_mm"] - ru["s_mm"]) < 5
                                       else "")
+    nb = ru.get("nearest")
+    if nb:                                  # the via or part nearest the spot that carries the return across
+        at += f"; nearest return path {nb['name']} {nb['distance_mm']:.1f} mm away"
     tip = ("the return current under the route (all layers, within the cross-section's corridor, in phase with the "
            f"signal), its lowest share away from the route's ends: {ru['share'] * 100:.0f} % {at}; along the route "
            f"on average {ru['mean'] * 100:.0f} %. Under 70 % the return has left the route there (a gap or slot in its "

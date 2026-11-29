@@ -3238,12 +3238,15 @@ def layer_changes(sec: Optional[dict]) -> list[tuple]:
 RETURN_LOW = 0.70             # the return under the route below this share somewhere: said so (tile, section) [A136]
 
 
-def return_under(sec: Optional[dict]) -> Optional[dict]:
+def return_under(sec: Optional[dict], transfers_: list = (), route_xy: list = ()) -> Optional[dict]:
     """The return current under the route along it, from its cross-section (analysis/section.py: the return crossing
     each cut within the corridor, per layer, in phase with the signal): the share at each station (all layers
     added), its lowest away from the route's ends (within max(1 mm, 5 % of the length) of an end the ICs' own pins
     and return vias carry it, a step the section shows but that is not a gap), where, and the layer changes near it
-    [A136]. {"s_mm", "share", "low" (below RETURN_LOW), "mean", "near" (the nearest layer change, or None)}."""
+    [A136], and the via or part carrying the return nearest to that spot (transfers_, with route_xy to place it on
+    the board): where the return can cross to another plane or net there. {"s_mm", "share", "low" (below
+    RETURN_LOW), "mean", "near" (the nearest layer change, or None), "nearest" ({"name", "distance_mm", "fraction"}
+    or None)}."""
     if not sec or not len(sec.get("s_mm", ())):
         return None
     s = np.asarray(sec["s_mm"], float)
@@ -3256,9 +3259,20 @@ def return_under(sec: Optional[dict]) -> Optional[dict]:
     k = int(np.argmin(np.where(inner, total, np.inf)))
     vias = [(abs(v[0] - s[k]), v) for v in layer_changes(sec)]
     near = min(vias)[1] if vias else None
+    nearest = None
+    points = [t for t in transfers_ if t.get("kind") != "capacitance" and t.get("x") is not None]
+    if points and route_xy:
+        from .emission_split import _points_at, _polyline
+        poly = _polyline(route_xy)
+        if len(poly) >= 2:
+            x, y = _points_at(poly, np.array([s[k]]))[0]
+            t = min(points, key=lambda q: math.hypot(q["x"] - x, q["y"] - y))
+            nearest = {"name": t["name"], "distance_mm": float(math.hypot(t["x"] - x, t["y"] - y)),
+                       "fraction": float(t.get("fraction", 0.0))}
     return {"s_mm": float(s[k]), "share": float(total[k]), "low": bool(total[k] < RETURN_LOW),
             "mean": float(np.mean(total[inner])),
-            "near": {"s_mm": near[0], "from": near[1], "to": near[2]} if near is not None else None}
+            "near": {"s_mm": near[0], "from": near[1], "to": near[2]} if near is not None else None,
+            "nearest": nearest}
 
 
 def emission_split_of(setup, res) -> Optional[dict]:
@@ -3278,7 +3292,7 @@ def emission_split_of(setup, res) -> Optional[dict]:
     if sp is None:
         return None
     feats = [(s, f"the layer change {a}→{b}") for s, a, b in layer_changes(res.section)]
-    ru = return_under(res.section)
+    ru = return_under(res.section, res.transfers, res.route_xy)
     if ru and ru["low"]:                  # where the return leaves the route (a slot or gap under it) [A136]
         feats.insert(0, (ru["s_mm"], "where the return leaves the route (a gap in its plane)"))
     feats += [(0.0, "the driver's end (its pin and return)"), (sp["length_mm"], "the receiver's end (its pin and "
@@ -3468,9 +3482,9 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     res.reference_layer = names[int(np.argmax(share))]
     res.section = route_section(rep, setup.fine.build, route, own, corridor_mm(setup.h_mm))
     res.emission_split = emission_split_of(setup, res)      # after the section: it names its layer changes
-    res.return_under = return_under(res.section)
     pins = [setup.drv_ret.position, setup.rcv_ret.position]
     res.transfers = transfers(setup.fine.build, setup.fine.exc.stack, rep, route, pins, own)
+    res.return_under = return_under(res.section, res.transfers, res.route_xy)
     if setup.cavity is not None:
         crep = spectral[min(spectral, key=lambda f: abs(math.log(f / target)))]
         caps = [t for t in transfers(setup.cavity.build, setup.cavity.exc.stack, crep, route, pins)
