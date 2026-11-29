@@ -150,7 +150,7 @@ from the board and the settings (`analysis/power_tree.py`, `report/power_tree.py
 on a rail and on ground, a stage's input connector), series links (a pass FET, a filter inductor, a 0R or ferrite, a
 shunt up to 1 Ω), the switching stages (SMPS: V out, I out, f_sw, the efficiency at its load after a Simulate) and
 linear regulators (LDO: a part with a `power_in` pin on one rail and a `power_out` pin on another), each rail with its
-voltage, and under it its loads (the ICs drawing from it, an output connector; more than four as one group) and its
+voltage, and under it its loads (the ICs drawing from it, an output connector; each in its own box) and its
 capacitors grouped by value. Fit, Refresh, Copy and Save image… (PNG or SVG) in its window.
 
 ## Voltage-aware safety checks

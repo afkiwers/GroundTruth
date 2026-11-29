@@ -16,8 +16,8 @@ What it is read from (no solve; the board and the settings only):
 - **LDOs**: a part with a power_in pad on one rail and a power_out pad on another, not a stage's own part;
 - **series links**: a series pass FET (detect.pass_switches), a 0R / ferrite / fuse, or a shunt up to LINK_MAX_OHM
   between two rails; the side nearer a source feeds the other;
-- **loads**: per rail the ICs drawing from it (pdn.supply_parts; a stage's output connector too), up to LOAD_MAX
-  each, more as one group;
+- **loads**: per rail the ICs drawing from it (pdn.supply_parts; a stage's output connector too), each in
+  its own box;
 - **capacitors**: per rail its capacitors to ground grouped by value ("4 × 10 µF"), at most CAP_GROUPS groups.
 """
 from __future__ import annotations
@@ -29,7 +29,6 @@ from typing import Optional
 from ..components.values import format_si
 
 LINK_MAX_OHM = 1.0          # a resistor between two rails up to this: a shunt (a series link), not a divider
-LOAD_MAX = 4                # loads of a rail shown one by one; more as one group
 CAP_GROUPS = 3              # capacitor values of a rail shown as groups; the rest as one
 REFS_SHOWN = 4              # references listed in a group before "+n more"
 CONNECTORS = ("J", "P", "X", "CN", "CON")
@@ -212,15 +211,13 @@ def power_tree(board, config, results=None) -> PowerTree:
         ics += [r for r in sorted(out_connectors | set(plugged)) if r not in ics and r not in stage_parts
                 and board.footprint(r) is not None and any(p.net == net for p in board.footprint(r).pads)]
         ics = list(dict.fromkeys(ics))
-        if len(ics) > LOAD_MAX:
-            tree.nodes.append(TreeNode(f"load:{net}", "load", f"{len(ics)} loads", [_refs_text(ics)], ics, net))
-            tree.edges.append((rail_id(net), f"load:{net}", "power"))
-        else:
-            for ref in ics:
-                fp = board.footprint(ref)
-                nid = f"load:{net}:{ref}"
-                tree.nodes.append(TreeNode(nid, "load", ref, [fp.value if fp is not None else ""], [ref], net))
-                tree.edges.append((rail_id(net), nid, "power"))
+        # every load its own box, however many (the user: "it should call out every single component not say 7
+        # loads"; a group of more than four before)
+        for ref in ics:
+            fp = board.footprint(ref)
+            nid = f"load:{net}:{ref}"
+            tree.nodes.append(TreeNode(nid, "load", ref, [fp.value if fp is not None else ""], [ref], net))
+            tree.edges.append((rail_id(net), nid, "power"))
         groups: dict = {}
         for fp in decaps(board, config, net, ground):
             m = config.model_for(fp.reference)
