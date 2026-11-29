@@ -11,7 +11,7 @@ analysis: {grid_mm: auto, margin_mm: 10, solve_points: 4, limit_class: B, distan
            max_nodes: 100000,                    # grid budget of each route model
            plane_capacitance: true,              # board-wide model with plane-pair capacitance from the stackup
            plane_screening: false,               # a plane between two others as two face sheets (true: right at high
-                                                 # frequency, ~3.5x the board-wide solve time on a multi-layer board)
+                                                 # frequency, ~1.1x the board-wide solve time on a multi-layer board)
            cavity_max_nodes: 40000,              # its grid budget (raise for big boards; cost grows ~linearly)
            max_solves: 10,                       # harmonics solved per route (initial + refinement)
            threads: auto, gpu: auto,             # parallel solves (auto: physical cores, at most 4); GPU: auto | on | off
@@ -36,11 +36,11 @@ components:                                      # one line per part, pre-filled
   U1:  {value: STM32, footprint: LQFP-48, model: open}
 waivers:
   - {fingerprint: 7bacf605e3401d93, reason: "slow signal, accepted"}
-modifications: []                                # what-if edits, see "Fix suggestions" below
+modifications: []                                # what-if edits, see plugin.md "Fix suggestions"
 report: {title: "EMI and power analysis", company: ACME, author: J. Smith, document: R-1234}   # optional: the report's cover
 ```
 
-The plugin's **Preferences…** are not in this file: they belong to the computer, not the board (see "Preferences" below). Simulate's resolution (`analysis.resolution`, the plugin's Resolution or the CLI's `--resolution`) is never written to it.
+The plugin's **Preferences…** are not in this file: they belong to the computer, not the board (see [Preferences](plugin.md)). Simulate's resolution (`analysis.resolution`, the plugin's Resolution or the CLI's `--resolution`) is never written to it.
 
 **Configurations.** The file is the working settings: every edit in the plugin is saved into it, and the plugin opens with it as it was left. A set-up can also be kept as a **configuration** (the plugin's **Configuration ▾ → Save configuration as…**): `groundtruth/configs/<name>.gtconfig.yaml`, holding what is simulated and how: `nets`, `converters`, `bridges`, `dc_loads`, `pdn`, `si` (each row with its `enabled` tick), `modifications` (what-if edits), `analysis`, `thermal` and `victims`, plus a short hash of every part model at save time (`parts`). Everything else (part models, `tht`, `reference_nets`, `stack`, `safety`, `rules`, `waivers`, `drawing`, `report`) is shared by all configurations of the board. **Load configuration…** puts a configuration's sections back in place of the working settings' (one it lacks is emptied) and names the parts changed since it was saved; **Load from a past run** does the same with a kept Simulate's settings; **Back to last settings** returns to the settings before the last load (`configs/.before-load.gtconfig.yaml`); **Undo** / **Redo** (Ctrl+Z / Ctrl+Y) step through every change of the settings in the window. On the command line, `--config FILE` runs a configuration for that run only (`config/scenario.py`).
 
@@ -68,7 +68,7 @@ A part's parameters can come from its symbol's fields instead of being typed in:
 | `Capacitance`, `Inductance`, `Resistance` | C, L, R | the model's C, L, R (else the Value field) | F, H, Ω | `10uF` |
 | `Gain` | op-amp stage | the amplifier's gain (a Gain field makes the part an amplifier); `20dB` = 10 | V/V | `10`, `-2`, `20dB` |
 | `GBW`, `Bandwidth` | op-amp | GBW: the gain-bandwidth (the circuit model's dominant pole at GBW/Aol). Bandwidth: a gain block's (a part with `Gain`) one pole, else at GBW / \|gain\|; on an op-amp solved in its circuit, **its stage's bandwidth limit**: a stage wider than it is a `bandwidth_limit` issue | MHz | `10MHz` |
-| `Zout`, `Cin`, `Rin` | op-amp | the open-loop output impedance (the datasheet's R_O / Z_O; with GBW or Bandwidth the stage's output is Zout·jf/(jf + f_c), divided by the loop below its bandwidth f_c; without, Zout as given; none: 1 Ω), input C and R (load of the input side) | Ω, pF, Ω | `2.3kohm`, `3pF` |
+| `Zout`, `Cin`, `Rin` | op-amp | the open-loop output impedance (the datasheet's R_O / Z_O; with GBW or Bandwidth the stage's output is Zout·jf/(jf + f_c), divided by the loop below its bandwidth f_c; without, Zout as given; none: 1 Ω for a gain block, 100 Ω for an op-amp solved in its circuit), input C and R (load of the input side) | Ω, pF, Ω | `2.3kohm`, `3pF` |
 | `Slew Rate` | op-amp | caps each output harmonic at SR / 2πf | V/µs | `20V/us` |
 | `Aol`, `Fp2`, `PM` | op-amp | open-loop gain, a second open-loop pole or the phase margin at unity gain (the circuit model) | dB, Hz, ° | `110dB`, `20MHz`, `60` |
 | `CMRR` | op-amp | shown only: the path model is single-ended | dB | `90dB` |
@@ -79,7 +79,7 @@ A part's parameters can come from its symbol's fields instead of being typed in:
 - The plugin's Help (**Part parameters from the schematic**) lists the same table, generated from `components/fields.PARAMS` with the usual ranges.
 
 **Settings reference.** Every key the parser reads, with its default. The power-stage, bridge, victim, stack,
-thermal and what-if keys are listed in their own sections below.
+thermal and what-if keys are in [power.md](power.md) and [plugin.md](plugin.md#fix-suggestions-and-what-if-edits).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -91,20 +91,22 @@ thermal and what-if keys are listed in their own sections below.
 | `analysis.max_solves` | 10 | Harmonics solved per route in all (the first ones plus refinement near the limit). |
 | `analysis.max_nodes` | 100000 | Grid budget of each route or power-stage model. |
 | `analysis.plane_capacitance` | true | The board-wide model with plane-pair capacitance (displacement current, plane resonances). |
-| `analysis.plane_screening` | false | A plane with other planes on both sides (ground / power / ground) as two face sheets, so it screens one side from the other at high frequency: within 1 % of the exact slab result where one sheet per layer reads 6-26 % low. A board-wide solve on a multi-layer board takes about 1.2 times as long (a six-layer board's clock net: 129 s off, 155 s on). Two-layer boards and the DC models are unchanged. The plugin's Preferences (**Plane screening**, with an (i) button that opens the help) and `groundtruth simulate --plane-screening on\|off` replace it for one computer or one run. |
+| `analysis.plane_screening` | false | A plane with other planes on both sides (ground / power / ground) as two face sheets, so it screens one side from the other at high frequency: within 1 % of the exact slab result where one sheet per layer reads 7-27 % off. A board-wide solve on a multi-layer board takes about 1.1 times as long (a six-layer board's clock net: 138 s off, 155 s on; 3.5 times before 2026-11-06). Two-layer boards and the DC models are unchanged. The plugin's Preferences (**Plane screening**, with an (i) button that opens the help) and `groundtruth simulate --plane-screening on\|off` replace it for one computer or one run. |
 | `analysis.cavity_max_nodes` | 40000 | Grid budget of that board-wide model (raise it for big boards; the cost grows about linearly). |
 | `analysis.planes` | `auto` | `auto`: every plane layer in the region; `nearest`: one plane only. |
 | `analysis.limit_class` | `B` | CISPR 32 class `A` or `B` for the radiated estimate. |
-| `analysis.radiated_limit` | none | Another radiated limit instead of CISPR 32. MIL-STD-461G RE102 by name (1 m, Table II bandwidths, Figures RE102-1 to -4): `re102_ground_army` (Navy mobile & Army), `re102_ground_navy_fixed` (Navy fixed & Air Force), `re102_aircraft_external` (fixed wing external, from 2 MHz), `re102_helicopter` (helicopters, from 10 kHz; `re102_space` the same, 461H's space systems), `re102_aircraft_internal` (fixed wing internal, < 25 m nose to tail), `re102_aircraft_internal_25m`, `re102_ship_above_deck`, `re102_ship_below_deck`, `re102_submarine_external`, `re102_submarine_internal`. Or a curve of your own: `{name: "customer limit", distance_m: 1, bands: mil461, points: [[2MHz, 24], [100MHz, 24], [18GHz, 69]]}`, straight on a log-frequency axis between the points, no limit outside them; `bands`: `mil461` or `cispr`. The radiated band follows the limit (from 2 MHz for ground and fixed wing, 10 kHz for helicopters). The curves are 461G's; 461H (April 2026) keeps them, its Figure RE102-3 naming the 10 kHz curve "Space and Helicopters". |
+| `analysis.radiated_limit` | none | Another radiated limit instead of CISPR 32. MIL-STD-461G RE102 by name (1 m, Table II bandwidths, Figures RE102-1 to -4): `re102_ground_army` (Navy mobile & Army), `re102_ground_navy_fixed` (Navy fixed & Air Force), `re102_aircraft_external` (fixed wing external, from 2 MHz), `re102_helicopter` (helicopters, from 10 kHz; `re102_space` the same, 461H's space systems), `re102_aircraft_internal` (fixed wing internal, < 25 m nose to tail), `re102_aircraft_internal_25m`, `re102_ship_above_deck`, `re102_ship_below_deck`, `re102_submarine_external`, `re102_submarine_internal`. Or a curve of your own: `{name: "customer limit", distance_m: 1, bands: mil461, points: [[2MHz, 24], [100MHz, 24], [18GHz, 69]]}`, straight on a log-frequency axis between the points, no limit outside them; `bands`: `mil461` or `cispr`. The radiated band follows the limit (from 2 MHz for ground and fixed wing, 10 kHz for helicopters). The curves are 461G's; 461H (April 2026) keeps them, its Figure RE102-3 naming the 10 kHz curve "Space and Helicopters". Below 30 MHz the estimate is the board loops' magnetic field at the standard's distance; the rod antenna there reads the vertical electric field, mostly from sources the model leaves out (a switch node's dV/dt, the cables): read a margin below 30 MHz as the loops' share only, not the unit's [A131] (the route's or stage's notes say so). A user limit with `bands: cispr` reads 9 kHz below 30 MHz and 120 kHz above, so a slow converter's harmonics can step up at 30 MHz, where more of them fall in one reading, as on a real receiver. |
 | `analysis.distance_m` | `auto` | Measurement distance; `auto`: CISPR 32's (10 m below 1 GHz, 3 m above). |
 | `analysis.ground_reflection` | true | Doubles the field (+6 dB) for the ground reflection of an open-area or semi-anechoic test site. For CISPR 32 up to 1 GHz only: above it the standard measures over absorber on the floor (free-space conditions). A limit curve of your own (RE102) keeps it over its whole range. |
 | `analysis.driver_ohms`, `analysis.load_pf` | 25, 5 | A net's driver output resistance and receiver input capacitance, unless the net sets its own. |
 | `analysis.conducted`, `analysis.conducted_class` | `cispr32`, `B` | Conducted limit of power stages and bridges: `cispr22` or `cispr32` (`A`/`B`; CISPR 32 replaced CISPR 22 with the same conducted limits), `cispr25` (`1`–`5`), `mil461` (`basic` = `28V`, `115V`, `220V`, `270V`, `440V`), `none`; the classes TI WEBENCH offers. A class the standard doesn't have is an error; left out, the standard's strictest (`B`, `5`, `basic`). A stage or bridge can name its own `conducted` and `conducted_class` (see [Power stages](power.md)). The plugin's help, *Conducted-emission limits*, charts every class and when each applies. |
 | `analysis.mil461` | `G` | The MIL-STD-461 revision: `G` (11 December 2015) or `H` (17 April 2026, which supersedes G). Only CE101 differs between them here: under `H` the ships' limit runs to 20 kHz (Figure CE101-1 continued to 66 dBµA) and its relaxation is capped at 35 dB; CE102, RE102, the LISN and the bandwidths are the same in both. |
-| `analysis.ce101` | `none` | MIL-STD-461 CE101, the power leads' current from 30 Hz to 10 kHz, for ships under 461H to 20 kHz (dBµA, current probe, 10 Hz / 100 Hz / 1 kHz bandwidths): `aircraft` (Figure CE101-4: Army aircraft including flight line, Navy ASW aircraft; curve #1 above 28 V, #2 at 28 V or below) or `ships` (Figure CE101-1: surface ships and submarines, DC, relaxed by 20·log(I/3) above 3 A, at most 35 dB). Needs a conducted model at the input (`conducted`, e.g. `mil461`). A motor bridge's commutation (lines every electrical frequency, strongest at 6·f_e) and a converter switching within the range are read (between 10 and 20 kHz from the CE102 band's solves, the LISN as specified at the input); below 10 kHz the leads (2 × (50 µH + 50 mΩ) to a stiff source) can resonate with the bus capacitors in this band. `ce101_source_v` and `ce101_load_a` override each stage's own input voltage (curve) and current (relaxation). |
+| `analysis.ce101` | `none` | MIL-STD-461 CE101, the power leads' current from 30 Hz to 10 kHz, for ships under 461H to 20 kHz (dBµA, current probe, 10 Hz / 100 Hz / 1 kHz bandwidths): `aircraft` (Figure CE101-4: Army aircraft including flight line, Navy ASW aircraft; curve #1 above 28 V, #2 at 28 V or below) or `ships` (Figure CE101-1: surface ships and submarines, DC, relaxed by 20·log(I/3) above 3 A, at most 35 dB; equipment powered from the ship's 60 Hz or 400 Hz AC (Figures CE101-2 / -3, from the power frequency's second harmonic) is not modelled: `ships` is the DC curve). Needs a conducted model at the input (`conducted`, e.g. `mil461`). A motor bridge's commutation (lines every electrical frequency, strongest at 6·f_e) and a converter switching within the range are read (between 10 and 20 kHz from the CE102 band's solves, the LISN as specified at the input); below 10 kHz the leads (2 × (50 µH + 50 mΩ) to a stiff source) can resonate with the bus capacitors in this band. `ce101_source_v` and `ce101_load_a` override each stage's own input voltage (curve) and current (relaxation). |
 | `analysis.via_plating_um` | 25 | Via barrel plating, for a via's resistance, its heat and heat conduction, its current density and its IPC-2221 capacity. |
 | `analysis.threads` | `auto` | Parallel solves: `auto` (physical cores, at most 4) or a number. |
-| `analysis.gpu` | `auto` | `auto`, `on` or `off` (see "GPU acceleration"). |
+| `analysis.gpu` | `auto` | `auto`, `on` or `off` (see [GPU acceleration](install.md#gpu-acceleration-optional)). |
+| `analysis.sparse` | `auto` | The factorisation behind every solve: `auto`, `superlu`, `pardiso` (Intel MKL) or `accelerate` (macOS); the plugin's Preferences **Sparse solver** and the CLI's `--sparse` replace it. |
+| `analysis.max_frequency` | `auto` | The highest harmonic evaluated (`auto`: the edge's own band); above it nothing is computed, and the result says so. |
 | `rules.stitch_distance_mm` | 2.0 | A layer change between planes of one net needs a via of that net this close (`layer_change_stitch`). Also the distance for power-stage via fixes. |
 | `rules.decap_distance_mm` | 5.0 | A layer change between planes of different nets needs a capacitor between them this close (`layer_change_decap`). |
 | `rules.edge_factor` | 3.0 | `edge_proximity` when a trace runs closer than this × its dielectric height to its plane's edge. |
@@ -199,6 +201,28 @@ rules above decide.
 | `victim_coupling` | warning | A bridge's or power stage's switching puts noise or injected current on a victim net, or moves a victim part's ground. |
 | `thermal_hotspot` | warning / error | Copper over `thermal.warn_c` / `thermal.max_c`. |
 | `part_temperature` | warning / error | A part with losses over `warn_c` / `max_c`; parts heated past `max_c` by the copper alone, as one error. |
+| `dc_unsolved` | warning | A power stage's DC path could not be solved: it is left out of the stage's loss, input current and heat. |
+| `dc_drop` | warning | A DC load's voltage drop above its rail's limit ([DC loads](analyses.md)). |
+| `pdn_impedance` | warning / error | A supply rail's impedance at an IC within 3 dB of its target / over it; with an estimated load step a warning at most ([Power integrity](analyses.md)). |
+| `pdn_step` | warning | A rail moves by more than its ripple at an IC when the load steps. |
+| `pdn_dc_voltage` | warning | An IC's supply pins below its `Supply Voltage Min` (else the rail less its ripple) at DC. |
+| `decap_ineffective` | info | Decoupling capacitors that never carry 5 % of an IC's current. |
+| `decap_missing` | warning | An IC's supply pin with no decoupling capacitor close by. |
+| `clearance_voltage` | error / warning | Copper of two nets closer than IPC-2221B asks for their voltage difference; a warning when the other net's voltage is not known ([Safety checks](analyses.md)). |
+| `cap_voltage` | warning / error | A capacitor's voltage over its derated rating / over its rating. |
+| `esd_protection` | info / warning | A connector's pins without an ESD / TVS part on their nets close by; a warning for the connectors named in the settings. |
+| `resistor_power` | warning / error | A resistor's loss over its derated power rating / over its rating. |
+| `vds_rating` | warning / error | A switch node's peak over the switches' derated voltage rating / over the rating. |
+| `impedance` | warning | A net's characteristic impedance outside its target along part of its tracks ([Signal integrity](analyses.md)). |
+| `diff_impedance` | warning | A differential pair's impedance outside its target. |
+| `diff_skew` | warning | A differential pair's two nets differ in delay by more than allowed. |
+| `crosstalk` | warning | A fast net couples more than allowed into a track beside it. |
+| `via_stub` | warning | A via's unused barrel resonates within the signal's spectrum. |
+| `tuning_delay` | warning | A KiCad tuning profile's unit delay differs from the board's cross-sections. |
+| `loop_phase_margin` | warning / error | A converter's control loop has too little phase or gain margin (an error below the error margin) ([Power stages](power.md)). |
+| `loop_crossover` | warning | A converter's loop crosses over too close to its switching frequency. |
+| `load_step` | warning | A converter's output moves by more than allowed when its load steps. |
+| `fb_ripple` | warning | The switching ripple at a controller's FB pin is outside its `FB Ripple Min` / `Max`. |
 
 `rules.severity` maps a check to `error`, `warning`, `info` or `off` (`severity: {reference_net: off, edge_proximity: info}`).
 The override replaces the severity whatever the threshold says, so `{emi_margin: warning}` makes even a failed limit

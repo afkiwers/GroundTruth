@@ -1011,6 +1011,48 @@ def _conducted_limit(ax, rr, f_mhz, lim, **style) -> None:
         ax.plot(fd / 1e6, line, label="limit", **style)
 
 
+def _radiated_limit(ax, rr, f_mhz, rows) -> None:
+    """A route's radiated limit line: from the limit itself (emi.radiation.limits) on a fine grid with every band
+    edge or curve point, from 1/1.5 of the lowest harmonic to 1.2 times the highest, so CISPR 32's flat bands step at
+    their edges and an RE102 or user curve keeps its slope; its name in small type at the plot's top left (the legend
+    says "limit": a long name would push the legend off the title row). A result without the limit (kept before
+    2026-11-29) draws the line through its harmonics' limits."""
+    style = dict(lw=1.2, color="#d62728", label="limit")
+    spec = getattr(rr, "limit_spec", None)
+    if isinstance(spec, dict):                  # read back from JSON
+        from ..emi.radiation import RadiatedLimit
+        spec = RadiatedLimit(spec["name"], tuple(tuple(p) for p in spec["points"]), spec.get("distance_m", 1.0),
+                             spec.get("bands", "mil461"))
+    if spec is None or not len(f_mhz):
+        lim = np.array([np.nan if r["limit_dbuv"] is None else r["limit_dbuv"] for r in rows], float)
+        if np.isfinite(lim).any():
+            ax.plot(f_mhz, lim, "-", **style)            # breaks where no limit applies
+        return
+    from ..emi.radiation import CISPR32, limits
+    lo, hi = float(np.min(f_mhz)) * 1e6 / 1.5, float(np.max(f_mhz)) * 1e6 * 1.2
+    edges = np.array([p[0] for p in spec.points] if not isinstance(spec, str)
+                     else [e for b in CISPR32.get(spec, ()) for e in b[:2]], float)
+    edges = edges[(edges >= lo) & (edges <= hi)]
+    # each edge with a point just outside it: the line steps at a band edge (the lower band's value up to it)
+    fd = np.unique(np.concatenate([np.geomspace(lo, hi, 1500), edges, edges * (1 - 1e-6), edges * (1 + 1e-6)]))
+    line, d_std = limits(fd, spec)
+    # at a distance set by the user (analysis.distance_m) the rows' limits are moved by 20 log10(d_std / r), as
+    # emission_arrays does: the same here (the rows' distance differs from the standard's only then)
+    f_rows = np.array([r["f"] for r in rows], float)
+    r_rows = np.array([r.get("distance_m") or np.nan for r in rows], float)
+    moved = np.isfinite(r_rows) & ~np.isclose(r_rows, limits(f_rows, spec)[1])
+    if moved.any():
+        line = line + 20 * np.log10(d_std / float(np.median(r_rows[moved])))
+    if np.isfinite(line).any():
+        ax.plot(fd / 1e6, line, **style)
+        name = getattr(rr, "limit_name", "")
+        if name:
+            # on the axes' own colour, so a tall harmonic under it does not run through the letters
+            ax.text(0.01, 0.97, name, transform=ax.transAxes, ha="left", va="top", fontsize=FS_TICK,
+                    color="#d62728", clip_on=True, zorder=5,
+                    bbox=dict(facecolor=ax.get_facecolor(), edgecolor="none", alpha=0.85, pad=1.5))
+
+
 def _band_marks(ax, rr, f_mhz, radiated: bool = True) -> None:
     """Mark where a spectrum's numbers are not plain results (RouteResult.band): grey above the board's
     quasi-static limit (radiated, with the board-wide model: indicative upper bounds [A47]) and hatched from
@@ -1029,7 +1071,7 @@ def _band_marks(ax, rr, f_mhz, radiated: bool = True) -> None:
 
 
 def draw_spectrum(fig: Figure, rr: RouteResult) -> None:
-    """The view's spectrum plot: a route's harmonics against the CISPR 32 limit; a power stage's radiated and
+    """The view's spectrum plot: a route's harmonics against its radiated limit; a power stage's radiated and
     conducted estimates; a bridge's conducted readings; a thermal view's hottest parts instead."""
     if rr.kind == "bridge":
         _bridge_spectrum(fig, rr)
@@ -1050,10 +1092,7 @@ def draw_spectrum(fig: Figure, rr: RouteResult) -> None:
     e = np.array([r["e_dbuv"] for r in rows])
     ax.vlines(f, e.min() - 10, e, color="#1f77b4", lw=1.2)
     ax.plot(f, e, "o", ms=3, color="#1f77b4", label="harmonics")
-    lim = [(r["f"] / 1e6, r["limit_dbuv"]) for r in rows if r["limit_dbuv"] is not None]
-    if lim:
-        lf, lv = zip(*lim)
-        ax.step(lf, lv, where="mid", color="#d62728", label="CISPR 32 limit")
+    _radiated_limit(ax, rr, f, rows)
     _band_marks(ax, rr, f)
     _freq_axis(ax, f)
     ax.set_ylabel("dBµV/m", fontsize=FS_TEXT)

@@ -51,11 +51,13 @@ rules: {overshoot_warning: 0.25, overshoot_error: 0.5}   # switch-node overshoot
 | `conducted` | `analysis.conducted` | This stage's conducted standard. |
 | `conducted_class` | see the text | Its class (`A`/`B`, `1`–`5`, ...; "CLASS 3" is read as `3`). Left out: `analysis.conducted_class` while the stage uses the analysis' standard, else the standard's strictest class. |
 | `rds_on`, `rds_on_low`, `dcr`, `diode_vf` | –, `rds_on`, –, 0.5 V | Losses for the thermal solve (see "Temperatures"). |
+| `rds_on_tc` | 0.005 | R_DS(on)'s rise per kelvin for the electro-thermal coupling (0 to 0.02). |
 | `core_loss`, `core_loss_f`, `core_loss_di`, `core_alpha`, `core_beta` | –, f_sw, the stage's ripple, 1.3, 2.2 | The inductor's core loss: the loss at one point of the maker's data (its loss tool or core-loss curves), scaled to the stage's frequency and ripple, P = `core_loss`·(f_sw/`core_loss_f`)^α·(ΔI/`core_loss_di`)^β. `core_loss` alone is the loss at this operating point. |
 | `qg`, `v_gate`, `iq` | –, 5 V, – | The efficiency sweep's fixed losses: one FET's gate charge (its Qg field) driven every cycle from `v_gate`, and the controller's supply current from the input. |
 | `efficiency_currents`, `efficiency_measured` | 5–120 % of `i_out`, – | The sweep's load currents (A), and a CSV of measured points (current A, efficiency % or 0–1, optional loss W) in the board's `groundtruth/` folder, drawn over the model's curve. |
 | `sweep` | – | The operating-point sweep: `{v_in: [36, 48, 60], i_out: [0.5, 2], outputs: [emissions, losses, ripple]}` (see "Operating-point sweep" below; outputs also `thermal`). |
 | `source`, `reviewed`, `note` | `manual`, true | Set by detection (`auto`, unreviewed) and its note. |
+| `enabled`, `dead_time` / `dead_rise` / `dead_fall`, `v_sd`, `q_rr`, `snubber`, `loop`, `load_step`, `from_schematic` | | The row's tick, the dead time and the body diode's conduction in it, the snubber, the control loop and load step, the fields read from the schematic: explained in the sections below. |
 
 - **Topologies:** discrete stages use `high_side` and `low_side` (a catch diode counts as the low side), and the high side can be an IC with its own switch. An IC with both switches inside is listed as `switch`; its hot loop runs from its input pins to its ground pins. A boost's hot loop sits on its output, so `rail` is VOUT. A boost's conducted emission comes from its inductor ripple (ΔI = V_in·D/(L·f_sw), with `v_in`, `v_out` and the inductor's L), drawn from the inductor's input net.
 - **Results:**
@@ -136,7 +138,7 @@ bridges:
 | Key of a `bridges:` entry | Default | Meaning |
 |---|---|---|
 | `name`, `rail`, `ground` | | The bridge, its bus net and ground. |
-| `legs[]` | | The legs (six-step needs three): `phase`, `switch_node`, `high_side`, `low_side` (parts, parallel FETs as a list), `output` (motor connector pin), `driver` (gate driver IC, information), `inputs` (the driver's input nets), `snubber` (`[C, R]`). |
+| `legs[]` | | The legs (six-step needs three): `phase`, `switch_node`, `high_side`, `low_side` (parts, parallel FETs as a list), `output` (motor connector pin), `driver` (gate driver IC, information), `inputs` (the driver's input nets), `snubber` (`[C, R]`), `ground_return` and `shunt` (a per-phase current-sense shunt: the low side's own net and the parts from it to the bridge's ground). |
 | `input_connector` | | `[plus, minus]` where the bus comes in (the LISN goes there). |
 | `conducted` | `analysis.conducted` | This bridge's conducted standard. |
 | `conducted_class` | see the stage's | Its class, as a power stage's. |

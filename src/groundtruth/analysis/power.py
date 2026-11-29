@@ -1557,6 +1557,10 @@ def finish_converter(model: BoardModel, setup: ConverterSetup) -> ConverterResul
         if spec.interleave:                  # its group adds the stages' phasors at the end of the Simulate
             from .interleave import stage_phasors
             res.phasors = stage_phasors(setup, config)
+    from ..emi.radiation import low_band_note
+    low = low_band_note(res.emissions, a.limit_spec())  # harmonics below 30 MHz judged: what the estimate is [A131]
+    if low:
+        res.notes.append(low)                   # last: the stage's own notes lead its summary line
     res.seconds = time.time() - setup.t_start
     return res
 

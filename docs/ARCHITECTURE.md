@@ -866,7 +866,8 @@ Both pitches are divided by √`analysis.resolution` and both budgets multiplied
   taken there: below about 1 MHz the return follows resistance, not inductance, so a converter switching at
   10 kHz is judged in its inductive regime.
 - **Receiver bandwidth** (`emi/radiation.receiver_sum`). An EMI receiver reads all harmonics within ±RBW/2 at
-  once: CISPR 16 uses 120 kHz below 1 GHz and 1 MHz above, and conducted standards use their own tables.
+  once: CISPR 16 uses 200 Hz to 150 kHz, 9 kHz to 30 MHz, 120 kHz to 1 GHz and 1 MHz above, MIL-STD-461 its Table
+  II, and conducted standards their own tables.
   Harmonics of a periodic signal are phase-locked, so they add coherently. Without this, a 10 kHz converter
   would read up to 20·log(RBW/f0) dB too low. Report rows are one per receiver bin, the bin keyed by its start
   frequency, and for converters at most 100 per decade (`thin_rows`).

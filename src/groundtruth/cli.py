@@ -754,7 +754,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--plane-screening", choices=("on", "off"),
                         help="a plane between two others as two face sheets, so it screens one side from the other "
                              "at high frequency: right where the one sheet per layer is 7-27 %% off, but a board-wide "
-                             "solve on a multi-layer board takes about 3.5x as long (default: "
+                             "solve on a multi-layer board takes about 1.1x as long (default: "
                              "analysis.plane_screening in the settings, off)")
         sp.add_argument("--resolution", type=float, choices=(1, 2, 4, 8, 16, 20, 25), metavar="N",
                         help="every model gets N times the nodes (cells 1/sqrt(N) in size): 1 (default), 2, 4, 8, "
@@ -847,7 +847,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                                 "sweep_to, else the top of its band)")
     sp.add_argument("--points", type=int, help="log-spaced frequencies (default: each net's sweep_points, else 300)")
     sp.add_argument("--json", action="store_true", help="write groundtruth-bode.json into --out-dir")
-    sp.add_argument("--plots", action="store_true", help="write a Bode and a pole-zero PNG per path into --out-dir")
+    sp.add_argument("--plots", action="store_true",
+                    help="write a Bode and a pole-zero PNG per path (and a step PNG where the path has a step) "
+                         "into --out-dir")
     sp.add_argument("--out-dir", default=".", help="directory for --json and --plots (default: .)")
     sp.set_defaults(func=cmd_bode)
 
@@ -889,8 +891,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_compare)
 
     sp = sub.add_parser("serve", help="run the compute server: the plugin on other computers sends its Simulate, "
-                                      "Suggest fixes and Thermal jobs here (local network)")
-    # the defaults live in the server's settings file (server.json next to the key, made on the first start); an
+                                      "Suggest fixes, Check, Compare what-if, Thermal and Current capacity jobs here "
+                                      "(local network)")
+    # the defaults live in the server's settings file (server.json in the server's folder, made on the first start;
+    # --key-file moves only the key); an
     # option given here overrides its entry for this run
     sp.add_argument("--host", default="0.0.0.0", help="address to listen on (default: every network of this PC)")
     sp.add_argument("--port", type=int, help="port (settings file; default 8765; open it in the firewall for the "

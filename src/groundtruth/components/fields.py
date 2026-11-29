@@ -189,7 +189,7 @@ PARAMS = (
           "V", 0.1, 30.0, "2.5V", "victims: its hysteresis (with Threshold Falling) is the noise limit at its input"),
     Param("Threshold Falling", "buffer", "the buffer model's vt_neg: its negative-going input threshold V_T−", "V",
           1.0, "V", 0.0, 30.0, "1.6V", "victims: its hysteresis (with Threshold Rising)"),
-    Param("Hysteresis", "buffer", "the buffer model's hyst: V_T+ − V_T− (when the thresholds are not given)", "V",
+    Param("Hysteresis", "buffer", "the buffer model's hyst: V_T+ − V_T− (wins over the two thresholds: models.buf_hysteresis)", "V",
           1.0, "V", 0.01, 10.0, "0.8V", "victims: the noise limit at its input"),
 )
 BY_FIELD = {p.field.lower(): p for p in PARAMS}

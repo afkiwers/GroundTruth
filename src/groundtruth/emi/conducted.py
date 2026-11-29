@@ -410,8 +410,9 @@ def ce101_rows(f, i_dbua, current_a, ce: Ce101, per_decade: Optional[int] = None
     lim = ce101_limit(f, ce)
     inside = np.nonzero((f >= ce.range[0]) & (f <= ce.range[1]))[0]
     rows = []
-    # thinned by the excess over the limit, not the reading: the limit falls 20 dB/decade above 1 kHz (2.6 kHz
-    # for ships), so the strongest reading of a decade need not be its worst margin
+    # thinned by the excess over the limit, not the reading: the limit falls with frequency (aircraft 20 dB/decade
+    # above 1 kHz, ships ~32.5 dB/decade above 2.6 kHz: 95 to 76 dBµA by 10 kHz), so the strongest reading of a
+    # decade need not be its worst margin
     for j in thin_rows(f, np.nan_to_num(i_dbua - lim, nan=-1e9), inside, CE101_BANDS, per_decade):
         ok = not np.isnan(lim[j])
         rows.append({"f": float(f[j]), "current_a": float(current_a[j]), "i_dbua": float(i_dbua[j]),

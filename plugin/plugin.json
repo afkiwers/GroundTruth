@@ -21,7 +21,7 @@
     {
       "identifier": "add-net",
       "name": "Add selected net to GroundTruth",
-      "description": "Add the net of the selected track, via or pad to the GroundTruth Nets table (select it first by clicking or right-clicking it); opens the window if needed",
+      "description": "Add the net of the selected track, via or pad to the GroundTruth Signal paths tab (select it first by clicking or right-clicking it); opens the window if needed",
       "show-button": true,
       "scopes": ["pcb"],
       "entrypoint": "groundtruth_add_net.py",

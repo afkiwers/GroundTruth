@@ -99,6 +99,10 @@ def _plain_step(st: Optional[dict], points: int = 400) -> Optional[dict]:
     t, y = np.asarray(st["t"]), np.asarray(st["y"])
     k = np.unique(np.linspace(0, len(t) - 1, min(points, len(t))).astype(int))
     out = {"metrics": st["metrics"], "t": [float(t[i]) for i in k], "y": [float(y[i]) for i in k]}
+    # a load step's kind and band (pdn / load_step: what the plots key on), kept so the data alone still draws it
+    for key in ("kind", "v_nom", "max_dev", "label"):
+        if st.get(key) is not None:
+            out[key] = st[key]
     lg = st.get("large")
     if lg:          # the step in volts with the op-amps held within their supply (analysis/swing.py)
         t, y = np.asarray(lg["t"]), np.asarray(lg["y"])

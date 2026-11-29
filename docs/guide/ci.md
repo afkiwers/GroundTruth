@@ -6,7 +6,7 @@ The `groundtruth` command line needs neither KiCad nor a display, so a board rep
 
 | Job | When | Runs | Shows in GitLab | Fails when |
 |---|---|---|---|---|
-| `emi-check` | every merge request | `groundtruth check`: the rule checks (seconds) | the MR's Code Quality widget and Tests tab | an issue is an error |
+| `emi-check` | every merge request and the default branch | `groundtruth check`: the rule checks (seconds) | the MR's Code Quality widget and Tests tab | an issue is an error |
 | `emi-simulate` | the default branch, or by hand | `groundtruth simulate`: the field solver (minutes) | the HTML report as an artifact, the Tests tab | an error, or an emission within 3 dB of its limit |
 | `emi-verify` | tags and the default branch | `groundtruth verify`: a saved configuration judged against a thresholds file | the Tests tab, one test per criterion | a criterion fails |
 
@@ -123,6 +123,8 @@ converters:
 thermal:
   max_c: 105
 ```
+
+Power integrity, DC loads and signal integrity have no criteria of their own: gate them through `issues.checks` (`pdn_impedance`, `pdn_step`, `pdn_dc_voltage`, `dc_drop`, `impedance`, `diff_skew` …).
 
 Unknown keys are an error (exit 2), so a misspelt criterion can't switch itself off unnoticed. An item that failed to simulate fails, and so does a name in the thresholds that the run doesn't have (the configuration and the thresholds have drifted apart).
 

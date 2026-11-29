@@ -12,7 +12,7 @@ First, in KiCad, enable the API: **Preferences → Plugins → Enable KiCad API*
 
 Then close every KiCad window and start KiCad again. On the first start KiCad builds the plugin's Python environment in the background (several hundred MB from PyPI, a few minutes). In the PCB editor the button **Analyse return paths** appears at the right end of the top toolbar; if it's missing after the first start, the environment was not ready yet: **Tools → External Plugins → Refresh Plugins**, or restart KiCad. The plugin has a fair few dependencies (numpy, scipy, matplotlib, wxPython, numba, …), so it can take a couple of restarts before the buttons show. A second button, **Add selected net to GroundTruth**, adds the net of the selected track to the Signal paths tab (see "Finding the nets to analyse" in [the settings file](settings.md)). **Clear GT markers** is in the plugin menu and the window's top bar.
 
-**Installed 0.1.43616 or earlier?** The plugin's identifier changed from `io.github.iwers.groundtruth` to `io.github.afkiwers.groundtruth` (KiCad's add-on guidelines: the namespace is the GitHub account that hosts it), so KiCad sees the new package as a different one. Uninstall the old **GroundTruth** in the manager's **Installed** tab first, or every button shows twice; your Preferences stay (they are in `%LOCALAPPDATA%\GroundTruth`). KiCad builds the new identifier's Python environment on the next start; the old one (`%LOCALAPPDATA%\KiCad\10.0\python-environments\io.github.iwers.groundtruth`) can be deleted, and a GPU or MKL install has to be repeated in the new one.
+**Installed 0.1.43616 or earlier?** The plugin's identifier changed in 0.1.43617 to `io.github.afkiwers.groundtruth` (KiCad's add-on guidelines: the namespace is the GitHub account that hosts it), so KiCad sees the new package as a different one. Uninstall the old **GroundTruth** in the manager's **Installed** tab first, or every button shows twice; your Preferences stay (they are in `%LOCALAPPDATA%\GroundTruth`). KiCad builds the new identifier's Python environment on the next start; the old one (`%LOCALAPPDATA%\KiCad\10.0\python-environments\<old identifier>`) can be deleted, and a GPU or MKL install has to be repeated in the new one.
 
 **A copy for development:** `python tools/install_plugin.py` copies `plugin/` and the `groundtruth` package from the repository into `<Documents>/KiCad/<10.x+>/plugins/io.github.afkiwers.groundtruth` for every KiCad 10+ it finds (`--dest` sets the folder). Keep only one install: with both a package and a copy, every button shows twice (`python tools/install_plugin.py --uninstall` removes the copy).
 
@@ -77,7 +77,7 @@ them everything runs as before, and with them the results are the same to the so
 | Not for | a Mac (Apple Accelerate is built in) or an ARM PC | a Mac or Intel graphics |
 
 The CLI's environment: `python tools/install_sparse.py --python PATH` (or `pip install "groundtruth-pcb[sparse]"`).
-A compute server gets both from its own installer: on a Mac, `install_server.command` builds the Apple Accelerate
+A compute server gets the NVIDIA GPU build from its installer (`install_server.cmd install --cuda cu126`, `cu128` for RTX 50 cards), Intel MKL and the AMD Radeon builds from the plugin's Server administration › Options…, and on a Mac `install_server.command` builds the Apple Accelerate
 helper with Xcode's command line tools (`xcode-select --install` if it says they are missing).
 
 ## GPU acceleration (optional)

@@ -69,7 +69,7 @@ the inductance it sees above its decaps and the worst margin to the target; issu
 naming the part holding the rail there) and `decap_missing` (a supply pin without a decap pad within `decap_mm`). The
 HTML report and the plugin's **Power integrity** tab (Find rails lists the rails ICs draw from; the Results tab
 shows each rail's curves and what holds it at each frequency). An IC whose pads the model's grid cannot join to the
-rail's copper (pads smaller than a cell) is left out with a note: raise the resolution. The rail's board-wide model is built at resolution 2 at least (a higher Resolution in Preferences, or `--resolution`, applies as it is): at 1 a rail's decap peaks were not grid-converged on a real board (2.5 Ω at 4.2 MHz at 1 against 0.8 Ω at 5.6 MHz at 2 and 4) [A130]. Each port's loop is also
+rail's copper (pads smaller than a cell) is left out with a note: raise the resolution. The rail's board-wide model is built at resolution 2 at least (a higher Resolution in Preferences, or `--resolution`, applies as it is): at 1 a rail's decap peaks were not grid-converged on a real board (2.5 Ω at 4.2 MHz at 1 against 0.9 / 0.8 Ω at 5.6 MHz at 2 / 4) [A130]. Each port's loop is also
 solved on a fine model of its own, and what the board-wide grid gets wrong there (the inductance at small pads and
 vias, and of the current's spread in the planes) is added to its board-wide curve. That fine model holds the decaps
 that actually carry the port's current at high frequency, read off the board-wide model near 100 MHz, not only the
@@ -103,7 +103,7 @@ buck's output capacitor equals the analytic closed loop within 5 % from 1 to 100
 
 **The DC voltage at each IC.** The rail's own DC run from its source pin to every IC's supply pins, each IC drawing its maximum current (its `Supply Current` field, else the pin-count estimate) and returning through its ground pins, on the whole-board DC model; each IC's worst supply pin's voltage is the rail's voltage less the supply and return drop, against its `Supply Voltage Min` field, else the rail's voltage less its ripple; the issue `pdn_dc_voltage` below it. The run is also its own Results view, "<rail> (PDN DC)": its current density map, busiest vias and copper loss. Without a source no DC run (a note) [A125]. An LDO (or other regulator) fed from the rail draws its output rail's ICs' maximum current (one level). The run uses the ICs' maximum, often estimated currents: it heats nothing in Thermal or Current capacity and is not in the combined DC view. ICs left out of the impedance ports are still loaded and checked.
 
-**The step over time.** With `i_step` and a voltage, each port's voltage when its IC's current steps: its solved
+**The step over time.** With a load step (set as `i_step`, or estimated) and a voltage, each port's voltage when its IC's current steps: its solved
 impedance fitted (vector fitting), the current the board sees passing the IC's package and die above `check_to` (a
 first-order low-pass there, as the target assumes [A19]), with a `load_step`'s ramp, harness, load capacitance or
 switched coil as on a converter. First the copper's inductance shows (L·ΔI·2π·check_to), then the decaps' and the
@@ -162,7 +162,7 @@ safety:
   Voltage; else "50V" in its value), derated by kind: over the rating an error, over the derated value a warning.
   Capacitors at 10 V or more without a rating: one info issue naming them.
 - `esd_protection`: a connector's pins (not ground, not unconnected) with no ESD / TVS part (by its value or
-  library name: TVS, ESD, SMBJ, PESD, TPD, USBLC …) on the same net within `esd_mm`.
+  library name: TVS, ESD, SMBJ, PESD, TPD, USBLC …) on the same net within `esd_mm` (in the plugin, Preferences → **ESD search distance** replaces it on that computer).
 
 **Simulate** (from the solved currents and voltages):
 - `resistor_power`: a resistor's loss I²R in the DC paths (all stages together where combined, DC loads) or a motor
