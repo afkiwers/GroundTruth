@@ -134,3 +134,18 @@ def test_the_limit_line_moves_with_a_distance_the_user_sets():
     f, v = np.asarray(lim.get_xdata()), np.asarray(lim.get_ydata())
     assert np.interp(60.0, f, v) == pytest.approx(40.46, abs=0.01)
     assert np.interp(1500.0, f, v) == pytest.approx(50.0, abs=0.01)
+
+
+def test_a_simulates_own_notes_reach_the_json_and_the_report(tmp_path):
+    """SimulationResult.notes (DC bias, memory, all cores ...) reached no view or report: the JSON keeps them as
+    run_notes, the HTML report shows each as a "Run note"."""
+    import json
+    from boardgen import microstrip_board
+    from conftest import make
+    from groundtruth.report.formats import to_json
+    from groundtruth.report.html import render_html
+    board, sc, path = make(tmp_path, microstrip_board(), "n")
+    note = "Use all cores: 8 solver threads & more"
+    assert json.loads(to_json(str(path), [], run_notes=[note]))["run_notes"] == [note]
+    page = render_html(board, [], [], "simulation", str(sc.path), config=sc.config, run_notes=[note])
+    assert "Run note: Use all cores: 8 solver threads &amp; more" in page

@@ -187,7 +187,7 @@ what-if edits (virtual vias, capacitors, fills) added; with none enabled, it say
 <p>Run checks without nets runs the board-wide checks only; Simulate needs a net, a converter, a bridge, a DC load
 or a PDN rail. Afterwards the status line
 counts the errors, warnings and infos (waived ones left out) and the window turns to the Issues tab (Run checks) or
-the Results tab (Simulate).</p>
+the Results tab (Simulate). Notes about the whole run (capacitors at their DC bias, memory, Use all cores, a stack's placement) are counted there too ("2 note(s) on this run"): click the status line to read them; the report has them as "Run note" under the cover, the JSON as <code>run_notes</code>.</p>
 <p>The settings are checked first. A value that looks like a missing unit is refused with what to write instead
 (a C_oss of <code>482</code> is 482 F: write <code>482p</code>); a bridge without its operating point or motor
 data is listed with what is missing.</p>

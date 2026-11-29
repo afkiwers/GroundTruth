@@ -82,11 +82,18 @@ def main() -> int:
     ap.add_argument("--real-prefs", action="store_true",
                    help="use this computer's Preferences and server job list (default: a private folder, so the "
                         "window computes here and never touches the user's ui.json or remote_jobs)")
+    ap.add_argument("--prefs", default="",
+                    help='Preferences for the private folder as JSON, e.g. {"all_cores": true} (not with --real-prefs)')
     args = ap.parse_args()
     if not args.real_prefs:
         # a private %LOCALAPPDATA%\GroundTruth: the user's Preferences (a compute server) and job list stay out of it
         import os
         os.environ["LOCALAPPDATA"] = tempfile.mkdtemp(prefix="window_shot_prefs_")
+        if args.prefs:                  # the private folder's ui.json: the Preferences this run starts with
+            import json
+            folder = Path(os.environ["LOCALAPPDATA"]) / "GroundTruth"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "ui.json").write_text(json.dumps(json.loads(args.prefs)), encoding="utf-8")
     out = Path(args.out or tempfile.mkdtemp(prefix="gt_shot_"))
     out.mkdir(parents=True, exist_ok=True)
     board = out / Path(args.board).name

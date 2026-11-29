@@ -303,13 +303,14 @@ def _run(args, simulate: bool) -> int:
 
     converters, bridges, thermal, capacity, solver, combined, dc_loads = [], [], None, [], None, None, []
     heat_loads = []
-    pdn, si, cap_bias = [], None, []
+    pdn, si, cap_bias, run_notes = [], None, [], []
     if simulate:
         res = run_sim(board, cfg, nets, progress=progress if args.verbose else None)
         issues, routes, converters, bridges, solver = res.issues, res.routes, res.converters, res.bridges, res.solver
         combined, dc_loads = res.dc_combined, list(res.dc_loads)
         heat_loads = [d for d in dc_loads if not getattr(d, "pdn_rail", "")]   # a PDN rail's run heats nothing
         cap_bias = list(getattr(res, "cap_bias", ()))       # each capacitor at its DC voltage (analysis/bias.py)
+        run_notes = list(getattr(res, "notes", ()))         # the run's own notes (DC bias, memory, all cores)
         pdn = list(getattr(res, "pdn", ()))
         si = getattr(getattr(res, "checks", None), "si", None)
         _say_solver(res.solver, args)
@@ -358,11 +359,11 @@ def _run(args, simulate: bool) -> int:
     mode = ("simulate (Tier 1 + Tier 2)" if simulate else "check (Tier 1)") + (" with what-if edits" if args.what_if else "")
     if simulate and args.history:
         _keep_run(args, board, sc, cfg, issues, routes, converters, bridges, thermal, capacity, solver, mode, edits,
-                  time.time() - t0, combined, dc_loads, cap_bias)
+                  time.time() - t0, combined, dc_loads, cap_bias, run_notes)
     for fmt in fmts:
         if fmt == "text":
             if not args.quiet:
-                print(formats.to_text(issues, routes, board.warnings, converters, dc_loads, pdn, si))
+                print(formats.to_text(issues, routes, list(board.warnings) + run_notes, converters, dc_loads, pdn, si))
                 for b in bridges:
                     print("\n".join(formats.bridge_text(b)))
                 if thermal is not None:
@@ -374,7 +375,7 @@ def _run(args, simulate: bool) -> int:
         target = out_dir / OUTPUT_NAMES[fmt]
         if fmt == "json":
             text = formats.to_json(args.board, issues, routes, {"mode": mode, "version": __version__}, converters,
-                                   bridges, dc_loads, pdn, si, thermal, capacity, cap_bias)
+                                   bridges, dc_loads, pdn, si, thermal, capacity, cap_bias, run_notes)
         elif fmt == "junit":
             text = formats.to_junit(args.board, issues, analysed, checks, args.fail_on, analysed_conv)
         elif fmt == "gitlab-codequality":
@@ -384,7 +385,7 @@ def _run(args, simulate: bool) -> int:
             text = render_html(board, issues, routes, mode, str(sc.path), converters=converters, view3d=simulate,
                                bridges=bridges, thermal=thermal, capacity=capacity, solver=solver, config=cfg,
                                dc_combined=combined, dc_loads=dc_loads, pdn=pdn, si=si,
-                               capacitors=cap_bias if simulate else None)
+                               capacitors=cap_bias if simulate else None, run_notes=run_notes)
             if simulate:
                 _write_pngs(board, list(routes) + list(converters) + dc_loads + ([thermal] if thermal else [])
                             + capacity,
@@ -411,9 +412,10 @@ def _run(args, simulate: bool) -> int:
 
 
 def _keep_run(args, board, sc, cfg, issues, routes, converters, bridges, thermal, capacity, solver, mode, edits,
-              seconds, combined=None, dc_loads=(), cap_bias=()):
+              seconds, combined=None, dc_loads=(), cap_bias=(), run_notes=()):
     """simulate --history: this run in the board's history folder (report/history.py), with its report page;
-    cap_bias: each capacitor at its DC voltage (SimulationResult.cap_bias), for the JSON."""
+    cap_bias: each capacitor at its DC voltage (SimulationResult.cap_bias), for the JSON; run_notes: the run's own
+    notes (SimulationResult.notes), in the JSON and the page."""
     from .report import formats
     from .report.history import HistoryError, cell_mm_of, edit_texts, history_for, run_meta
     from .report.html import render_html
@@ -424,7 +426,8 @@ def _keep_run(args, board, sc, cfg, issues, routes, converters, bridges, thermal
         run = history.record(
             board_bytes, sc.dumps(),
             formats.to_json(args.board, issues, routes, {"mode": mode, "version": __version__}, converters, bridges,
-                            list(dc_loads), thermal=thermal, capacity=capacity, capacitors=cap_bias),
+                            list(dc_loads), thermal=thermal, capacity=capacity, capacitors=cap_bias,
+                            run_notes=run_notes),
             run_meta(args.board, source, by="cli", resolution=cfg.analysis.resolution, what_if=args.what_if,
                      edits=edit_texts(edits), only=args.nets or [], seconds=seconds, solver=solver,
                      cell_mm=cell_mm_of([r.grid.d for r in list(routes) + list(converters)
@@ -435,7 +438,8 @@ def _keep_run(args, board, sc, cfg, issues, routes, converters, bridges, thermal
     try:
         history.write_report(run, render_html(board, issues, routes, mode, str(sc.path), converters=converters,
                                               bridges=bridges, thermal=thermal, capacity=capacity, solver=solver,
-                                              config=cfg, dc_combined=combined, dc_loads=list(dc_loads)))
+                                              config=cfg, dc_combined=combined, dc_loads=list(dc_loads),
+                                              run_notes=list(run_notes)))
     except Exception as e:      # noqa: BLE001 - the run is kept; only its page is missing
         print(f"history: kept as {run.folder}, without its report ({type(e).__name__}: {e})", file=sys.stderr)
         return
