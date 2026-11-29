@@ -1,13 +1,14 @@
 """Where a signal route's emission comes from: its loop moment split along the route [A135].
 
-The radiating moment of a solved loop is m = ½ Σ r × I·dl over every piece of the closed loop: the trace's segments,
-the plane strips' currents, the plane pairs' displacement currents and the vias and parts (peec.PlaneStack.moment
-[Jackson 1999, §5.6]). For a straight piece from a to b, ½ a × b = ½ r_mid × (b − a), so each piece contributes
-½ (r_mid − r0) × I·dl about an origin r0. The pieces' sum does not depend on r0 (the loop is closed); a part of it
-does, so the split takes r0 at the route's centroid and gives each stretch of the route the pieces nearest to it,
-each stretch's share being its moment projected on the total, Re(m_k · m*) / |m|², which add up to 1. A stretch can
-have a negative share (its current partly cancels the rest). It says where the radiating loop is, not a law of
-nature: a return current that spreads far from the route is given to the route's nearest point.
+The radiating moment of a solved loop is m = ½ Σ r × I·dl over every piece of the closed loop: the trace's segments
+(cut to grid cells here), the plane strips' currents, the plane pairs' displacement currents and the vias and parts
+(peec.PlaneStack.moment [Jackson 1999, §5.6]). Its parts are placed by identities exact for a closed current:
+m_x = −∫ z·J_y and m_y = ∫ z·J_x (a vertical loop's area with its horizontal currents, where they are) and m_z about
+each piece's own nearest point on the route (an in-plane detour's legs land where it is); m_z's small remainder is
+spread in proportion. Each stretch's share is its part projected on the total, Re(m_k · m*) / |m|², and they add up
+to 1. A stretch can have a negative share: its current loops the other way and cancels part of the rest (the
+second half of a route that changes to the board's other side, whose loop is turned over). It says where the
+radiating loop is, not a law of nature: a return that spreads far from the route is given to its nearest point.
 
 Also here: what a slower edge gains at the worst harmonic (the trapezoid's envelope [Paul 2006, §3.1]).
 """
@@ -180,7 +181,8 @@ def top_stretches(split: dict, features: list, n: int = TOP) -> list[dict]:
             continue
         s0, s1 = float(e[run[0]]), float(e[run[-1] + 1])
         near = [t for s, t in features if s0 - 1.0 <= s <= s1 + 1.0]
-        out.append({"s0": s0, "s1": s1, "share": total, "what": near[0] if near else "the track"})
+        out.append({"s0": s0, "s1": s1, "share": total, "even": even * len(run),
+                    "what": near[0] if near else "the track"})
     return sorted(out, key=lambda o: -o["share"])[:n]
 
 

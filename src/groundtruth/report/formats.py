@@ -538,11 +538,21 @@ def si_text(si) -> list[str]:
     return out
 
 
+def return_line(ru: dict) -> str:
+    """The return under a route (RouteResult.return_under [A136]) in words."""
+    nb = ru.get("nearest")
+    return (f"return under the route: lowest {ru['share'] * 100:.0f} % of ideal (±{ru['half_mm']:.1f} mm) at "
+            f"{ru['s_mm']:.1f} mm, mean {ru['mean'] * 100:.0f} %"
+            + (" — the return leaves the route there" if ru["low"] else "")
+            + (f"; nearest return path {nb['name']}, {nb['distance_mm']:.1f} mm away" if nb else ""))
+
+
 def split_line(sp: dict) -> str:
     """Where a route's emission comes from (RouteResult.emission_split [A135]) in words: the stretches that stand out
     (or spread along it) and what a 2x slower edge gains."""
     top = sp.get("top") or []
-    where = ("; ".join(f"{t['share'] * 100:.0f} % from {t['what']} ({t['s0']:.0f}-{t['s1']:.0f} mm)" for t in top)
+    where = ("; ".join(f"{t['share'] * 100:.0f} % (an even spread: {t.get('even', 0) * 100:.0f} %) from {t['what']} "
+                       f"({t['s0']:.0f}-{t['s1']:.0f} mm)" for t in top)
              if top else "spread evenly along the route (no stretch over twice an even share)")
     sl = sp.get("slower")
     slow = (f"; a 2x slower edge: worst margin {sl['worst_db']:+.1f} dB ({sl['gain_db']:+.1f} dB, at "
@@ -633,9 +643,7 @@ def to_text(issues: list[Issue], routes: list = (), warnings: list[str] = (), co
                             else "short for the edge"))
         if getattr(rr, "return_under", None):
             ru = rr.return_under
-            lines.append(f"    return under the route: lowest {ru['share'] * 100:.0f} % at {ru['s_mm']:.1f} mm "
-                         f"(mean {ru['mean'] * 100:.0f} %)" + (" — the return leaves the route there" if ru["low"]
-                                                               else ""))
+            lines.append(f"    {return_line(ru)}")
         judged = sorted((r for r in rr.emissions if r.get("margin_db") is not None), key=lambda r: r["margin_db"])
         if judged:
             lines.append("    worst harmonics: " + ", ".join(f"{r['f'] / 1e6:.4g} MHz {r['margin_db']:+.1f} dB"

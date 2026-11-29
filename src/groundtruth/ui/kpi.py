@@ -382,11 +382,13 @@ def _return_tiles(rr) -> list[Kpi]:
     nb = ru.get("nearest")
     if nb:                                  # the via or part nearest the spot that carries the return across
         at += f"; nearest return path {nb['name']} {nb['distance_mm']:.1f} mm away"
-    tip = ("the return current under the route (all layers, within the cross-section's corridor, in phase with the "
-           f"signal), its lowest share away from the route's ends: {ru['share'] * 100:.0f} % {at}; along the route "
-           f"on average {ru['mean'] * 100:.0f} %. Under 70 % the return has left the route there (a gap or slot in its "
-           "plane, a layer change without a stitching via close by): the cross-section below marks it")
-    return [("return under the route", f"{ru['share'] * 100:.0f} % lowest", at, "warn" if ru["low"] else "ok", tip)]
+    tip = (f"the return current right under the route (all layers, within ±{ru['half_mm']:.1f} mm, twice the trace's "
+           "height over its plane, in phase with the signal) against what a perfect plane keeps there "
+           f"({ru['ideal'] * 100:.0f} % of it), its lowest away from the route's ends: {ru['share'] * 100:.0f} % of "
+           f"ideal {at}; along the route on average {ru['mean'] * 100:.0f} %. Under 70 % the return has left the route "
+           "there (a gap or slot in its plane): the cross-section below marks it")
+    return [("return under the route", f"{ru['share'] * 100:.0f} % of ideal", at, "warn" if ru["low"] else "ok",
+             tip)]
 
 
 def _split_tiles(rr) -> list[Kpi]:
@@ -397,7 +399,8 @@ def _split_tiles(rr) -> list[Kpi]:
     if not sp:
         return []
     top = sp.get("top") or []
-    value = f"{top[0]['share'] * 100:.0f} % {top[0]['what']}" if top else "spread along the route"
+    value = (f"{top[0]['share'] * 100:.0f} % (even {top[0].get('even', 0) * 100:.0f} %) {top[0]['what']}" if top
+             else "spread along the route")
     value += f" @ {sp['f'] / 1e6:.4g} MHz"
     sl = sp.get("slower")
     sub = (f"a 2x slower edge: {sl['gain_db']:+.1f} dB" if sl and sl["gain_db"] >= 0.5 else

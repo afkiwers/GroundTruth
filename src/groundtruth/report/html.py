@@ -918,6 +918,9 @@ def _net(board, rr, issues, warn, figs, view3d) -> str:
                     f"{path['i_mean_ma']:.3g} mA, at the receivers {path['v_end_v']:.3g} V (per harmonic)</p>"
                     + _table(["Stretch / part", "What", "#|Z|", "#Length (mm)"], rows, sort=False))
     from .plots import spectrum_height_in
+    from .formats import return_line, split_line
+    said = ([return_line(rr.return_under)] if getattr(rr, "return_under", None) else []) +         ([f"emission from: {split_line(rr.emission_split)}"] if getattr(rr, "emission_split", None) else [])
+    body.extend(f"<p>{e(x[0].upper() + x[1:])}.</p>" for x in said)   # the return under it and where it radiates from
     judged = sorted((r for r in rr.emissions if r.get("margin_db") is not None), key=lambda r: r["margin_db"])
     if judged:                              # the five harmonics closest to the limit
         body.append("<h4>The harmonics closest to the limit</h4>" + _table(

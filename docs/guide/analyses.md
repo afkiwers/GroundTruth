@@ -14,9 +14,11 @@ A class II ceramic (X7R, X5R …) loses capacitance as the DC voltage across it 
 
 ## A signal at its receiver
 
-**The return under the route.** From the cross-section, each signal path's lowest return share under the route
-away from its ends (`return_under` in the JSON, [A136]); under 70 % (a slot or gap in its plane) the tile is amber
-and the cross-section marks the spot. On a microstrip over a slotted plane: 0 % at the slot, 97 % elsewhere. The
+**The return under the route.** Each signal path's return within twice its height of the route against what a
+perfect plane keeps there (`return_under` in the JSON, [A136]), its lowest away from the ends, and the nearest via
+or part carrying the return; under 70 % of ideal (a slot or gap in its plane) the tile is amber and the
+cross-section marks the spot. A microstrip 1.51 mm over its plane: 103 % over a whole plane; a slot from one side
+ending 4 mm from the trace 0 %, 3 mm 44 %, 2 mm 96 % (within the return's own spread). The
 console and HTML reports list the five harmonics closest to the limit.
 
 **Where the emission comes from.** Each signal path's view splits its loop moment at the worst harmonic into 40

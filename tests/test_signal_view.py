@@ -161,17 +161,22 @@ def test_a_slower_edge_gains_six_db_above_its_corner():
 
 
 def test_the_return_under_the_route_finds_a_slot(tmp_path):
-    """[A136] A microstrip over a plane with a 1 × 12 mm slot across it at 15 mm along the route: the return under the
-    route falls to about 0 there (it goes round the slot, outside the ±5 mm corridor) and is flagged; over a whole
-    plane it is what a return spreading as 1/(1 + (x/h)²) leaves within ±5 mm at h = 1.51 mm [Johnson 1993]:
-    (2/π)·atan(5/1.51) = 81 %, and is not flagged."""
+    """[A136] The return within ±2h of the route against the ideal spread's share there, (2/π)·atan 2: about 100 %
+    over a whole plane; a slot cutting the plane under the route from one side, its end d from the trace: 0 % with the
+    detour 5 mm away, flagged with it 3 mm (= 2h) away, not with it 2 mm away (1.3 h: within the return's own spread)."""
     from boardgen import microstrip_board
     from conftest import make
     from groundtruth.analysis.simulate import simulate
-    board, sc, _ = make(tmp_path, microstrip_board(slot=(19.5, 4, 20.5, 16)), "slot")
-    ru = simulate(board, sc.config).routes[0].return_under
+
+    def ru_of(name, g):
+        """The return under the route of a generated board."""
+        (tmp_path / name).mkdir()
+        board, sc, _ = make(tmp_path / name, g, name)
+        return simulate(board, sc.config).routes[0].return_under
+    ru = ru_of("solid", microstrip_board())
+    assert not ru["low"] and ru["share"] == pytest.approx(1.0, abs=0.08)
+    assert ru["ideal"] == pytest.approx(2 / math.pi * math.atan(ru["half_mm"] / 1.51), rel=0.05)
+    ru = ru_of("far", microstrip_board(slot=(19.5, 5.0, 20.5, 21)))
     assert ru["low"] and ru["share"] < 0.1 and 14.0 < ru["s_mm"] < 16.0
-    (tmp_path / "solid").mkdir()
-    board, sc, _ = make(tmp_path / "solid", microstrip_board(), "solid")
-    ru = simulate(board, sc.config).routes[0].return_under
-    assert not ru["low"] and ru["share"] == pytest.approx(2 / math.pi * math.atan(5 / 1.51), abs=0.05)
+    assert ru_of("two_h", microstrip_board(slot=(19.5, 7.0, 20.5, 21)))["low"]
+    assert not ru_of("near", microstrip_board(slot=(19.5, 8.0, 20.5, 21)))["low"]

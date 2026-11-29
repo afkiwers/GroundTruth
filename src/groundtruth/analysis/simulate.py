@@ -3238,10 +3238,13 @@ def layer_changes(sec: Optional[dict]) -> list[tuple]:
 RETURN_LOW = 0.70             # the return under the route below this share somewhere: said so (tile, section) [A136]
 
 
-def return_under(sec: Optional[dict], transfers_: list = (), route_xy: list = ()) -> Optional[dict]:
-    """The return current under the route along it, from its cross-section (analysis/section.py: the return crossing
-    each cut within the corridor, per layer, in phase with the signal): the share at each station (all layers
-    added), its lowest away from the route's ends (within max(1 mm, 5 % of the length) of an end the ICs' own pins
+def return_under(sec: Optional[dict], transfers_: list = (), route_xy: list = (), h_mm: float = 0.0,
+                 full: Optional[dict] = None) -> Optional[dict]:
+    """The return current under the route along it, from a cross-section in a narrow band (analysis/section.py: the
+    return crossing each cut within ±half, per layer, in phase with the signal): the share at each station (all
+    layers added) against the ideal one, the share a return spreading as 1/(1 + (x/h)²) under a trace h above its
+    plane leaves in that band, (2/π)·atan(half/h) [Johnson 1993] (100 %: as under a perfect plane), its lowest away
+    from the route's ends (within max(1 mm, 5 % of the length) of an end the ICs' own pins
     and return vias carry it, a step the section shows but that is not a gap), where, and the layer changes near it
     [A136], and the via or part carrying the return nearest to that spot (transfers_, with route_xy to place it on
     the board): where the return can cross to another plane or net there. {"s_mm", "share", "low" (below
@@ -3250,14 +3253,15 @@ def return_under(sec: Optional[dict], transfers_: list = (), route_xy: list = ()
     if not sec or not len(sec.get("s_mm", ())):
         return None
     s = np.asarray(sec["s_mm"], float)
-    total = np.asarray(sec["I"]).real.sum(axis=0)
+    ideal = 2 / math.pi * math.atan(sec["half_mm"] / h_mm) if h_mm > 0 else 1.0
+    total = np.asarray(sec["I"]).real.sum(axis=0) / ideal
     length = float(sec.get("length_mm") or (s[-1] if len(s) else 0.0))
     end = max(1.0, 0.05 * length)
     inner = (s > end) & (s < length - end)
     if not inner.any():
         return None
     k = int(np.argmin(np.where(inner, total, np.inf)))
-    vias = [(abs(v[0] - s[k]), v) for v in layer_changes(sec)]
+    vias = [(abs(v[0] - s[k]), v) for v in layer_changes(full or sec)]
     near = min(vias)[1] if vias else None
     nearest = None
     points = [t for t in transfers_ if t.get("kind") != "capacitance" and t.get("x") is not None]
@@ -3270,7 +3274,7 @@ def return_under(sec: Optional[dict], transfers_: list = (), route_xy: list = ()
             nearest = {"name": t["name"], "distance_mm": float(math.hypot(t["x"] - x, t["y"] - y)),
                        "fraction": float(t.get("fraction", 0.0))}
     return {"s_mm": float(s[k]), "share": float(total[k]), "low": bool(total[k] < RETURN_LOW),
-            "mean": float(np.mean(total[inner])),
+            "mean": float(np.mean(total[inner])), "half_mm": float(sec["half_mm"]), "ideal": ideal,
             "near": {"s_mm": near[0], "from": near[1], "to": near[2]} if near is not None else None,
             "nearest": nearest}
 
@@ -3292,7 +3296,7 @@ def emission_split_of(setup, res) -> Optional[dict]:
     if sp is None:
         return None
     feats = [(s, f"the layer change {a}→{b}") for s, a, b in layer_changes(res.section)]
-    ru = return_under(res.section, res.transfers, res.route_xy)
+    ru = res.return_under
     if ru and ru["low"]:                  # where the return leaves the route (a slot or gap under it) [A136]
         feats.insert(0, (ru["s_mm"], "where the return leaves the route (a gap in its plane)"))
     feats += [(0.0, "the driver's end (its pin and return)"), (sp["length_mm"], "the receiver's end (its pin and "
@@ -3481,10 +3485,14 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     res.terminal_vectors = terminal_vectors(setup.fine.build, rep)
     res.reference_layer = names[int(np.argmax(share))]
     res.section = route_section(rep, setup.fine.build, route, own, corridor_mm(setup.h_mm))
-    res.emission_split = emission_split_of(setup, res)      # after the section: it names its layer changes
     pins = [setup.drv_ret.position, setup.rcv_ret.position]
     res.transfers = transfers(setup.fine.build, setup.fine.exc.stack, rep, route, pins, own)
-    res.return_under = return_under(res.section, res.transfers, res.route_xy)
+    # the return under the route in a band of max(2h, 1.5 cells) (the section's ±5 mm corridor hid a detour 3.5 mm
+    # aside), against the ideal spread's share in that band [A136]
+    half = max(2 * setup.h_mm, 1.5 * setup.fine.build.d)
+    res.return_under = return_under(route_section(rep, setup.fine.build, route, own, half), res.transfers,
+                                    res.route_xy, setup.h_mm, res.section)
+    res.emission_split = emission_split_of(setup, res)      # after the section and the return: it names them
     if setup.cavity is not None:
         crep = spectral[min(spectral, key=lambda f: abs(math.log(f / target)))]
         caps = [t for t in transfers(setup.cavity.build, setup.cavity.exc.stack, crep, route, pins)
