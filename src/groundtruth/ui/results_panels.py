@@ -754,6 +754,7 @@ class ResultsPanel(wx.Panel):
         self.rules = None                      # the settings' rules: the tiles' colours (set_rules)
         self.tiles = wx.Panel(self)             # KPI tiles (ui/kpi.py), rebuilt per view
         self.tiles.SetSizer(wx.WrapSizer(wx.HORIZONTAL))
+        self.tiles.Bind(wx.EVT_SIZE, self._tiles_resized)
         self.metrics = wx.StaticText(self, label="Run the simulation to see the return current.")
         self.stale = ""             # why the views shown are out of date (MainFrame._stale_reason), or ""
         self.metrics.SetName("muted")
@@ -793,6 +794,8 @@ class ResultsPanel(wx.Panel):
         # a click on a via bar of the cross-section's side view shows that via in KiCad (_press); it was connected
         # for the hover only, so the tooltip offered a click that did nothing
         self.canvas3.mpl_connect("button_press_event", self._press)
+        self.fig4 = Figure(figsize=(8, 2.4))           # a route's receivers: the driver's edge there (M1)
+        self.canvas4 = PrerenderedCanvas(self.page, -1, self.fig4)
         self.fig2 = Figure(figsize=(8, 2.4))
         self.canvas2 = PrerenderedCanvas(self.page, -1, self.fig2)
         self.canvas2.mpl_connect("motion_notify_event", self._hover)     # the pole-zero map's markers (draw_pz)
@@ -817,7 +820,7 @@ class ResultsPanel(wx.Panel):
         s.Add(tool_row, 0, wx.EXPAND)
         s.Add(self.page, 1, wx.EXPAND)
         plots = wx.BoxSizer(wx.VERTICAL)
-        for c, h in ((self.canvas, MAPS_MIN_PX), (self.canvas3, 120), (self.canvas2, 120)):
+        for c, h in ((self.canvas, MAPS_MIN_PX), (self.canvas3, 120), (self.canvas4, 120), (self.canvas2, 120)):
             plots.Add(c, 0, wx.EXPAND | wx.BOTTOM, 6)
             c.SetMinSize((self.FromDIP(150), h))        # heights set per view (_fit_page); widths follow the page
             c.defer = self.rendering
@@ -826,6 +829,7 @@ class ResultsPanel(wx.Panel):
             c.prepare_veil()
         self.page.SetSizer(plots)
         self.canvas3.Hide()                             # until a route's view is shown
+        self.canvas4.Hide()                             # until a route with receiver edges is shown
         self.SetSizer(s)
         self._page_size = (0, 0)
         self._resize_pending = False
@@ -848,6 +852,38 @@ class ResultsPanel(wx.Panel):
         from .widgets import copy_text
         self.readout.SetLabel("H(s) copied: plain text and LaTeX" if copy_text(text) else
                               "the clipboard is busy: try again")
+
+    def _fit_tiles(self) -> bool:
+        """The tiles panel as tall as its rows: a WrapSizer reports one row's height until it knows its width, so the
+        tiles past the first row were cut off (a signal path's last tiles, on a route with ten of them). True when
+        the height changed."""
+        width = self.tiles.GetSize().width
+        tiles = [t for t in self.tiles.GetChildren() if isinstance(t, theme.Tile)]
+        if width <= 0 or not tiles:
+            return False
+        # the rows the WrapSizer will make: the tiles' widths (with their 3 px borders) laid out at this width
+        # (its CalcMin does not take the width into account in wxPython, InformFirstDirection or not)
+        rows, used, row_h, h = 1, 0, 0, 0
+        for t in tiles:
+            w_t, h_t = t.GetBestSize()
+            w_t, h_t = w_t + 6, h_t + 6
+            if used and used + w_t > width:
+                rows += 1
+                h += row_h
+                used, row_h = 0, 0
+            used += w_t
+            row_h = max(row_h, h_t)
+        h += row_h
+        if h != self.tiles.GetMinSize().height:
+            self.tiles.SetMinSize((-1, h))
+            return True
+        return False
+
+    def _tiles_resized(self, event):
+        """The window's width changed: the tiles may wrap into more or fewer rows."""
+        event.Skip()
+        if self._fit_tiles():
+            wx.CallAfter(lambda: self and self.Layout())
 
     def _show_tiles(self, rr):
         """The view's KPI tiles. The tiles already there show the new figures (Tile.update); only missing ones are
@@ -875,7 +911,7 @@ class ResultsPanel(wx.Panel):
                     tile.set_click(self.focus_busiest if tile.title == "busiest via" else
                                    self.focus_hot if hot and tile.title in DENSITY_TILES else None)
             self.tiles.SetToolTip(self._metrics(rr))
-            if resized:
+            if self._fit_tiles() or resized:
                 self.Layout()
         finally:
             self.tiles.Thaw()
@@ -1278,9 +1314,11 @@ class ResultsPanel(wx.Panel):
                 self.copy_tf.Show(self._tf_view is not None)
                 self.Layout()
             want = self.section_shown(rr)
-            if want != self.canvas3.IsShown():
+            edges = self.edges_shown(rr)
+            if want != self.canvas3.IsShown() or edges != self.canvas4.IsShown():
                 self._blank_canvases()
                 self.canvas3.Show(want)
+                self.canvas4.Show(edges)
             self._fit_page(rr, layer, vectors, scale)       # the canvases get their final size before it is read
             self._layer_buttons(rr, layer)
 
@@ -1330,6 +1368,9 @@ class ResultsPanel(wx.Panel):
                 views.append((self.canvas3, lambda fig: draw_pdn_decaps(fig, rr)))
             elif self.canvas3.IsShown():
                 views.append((self.canvas3, lambda fig: draw_section(fig, board, rr)))
+            if self.canvas4.IsShown():          # a route's receivers: the driver's real edge there
+                from ..report.plots import draw_edges
+                views.append((self.canvas4, lambda fig: draw_edges(fig, rr)))
             if rr.kind == "pdn":
                 # the load step at each IC when there is one (the step's figures up front), else what holds the
                 # rail at each frequency (the decaps' shares under it say more of that)
@@ -1391,7 +1432,7 @@ class ResultsPanel(wx.Panel):
         if not self or not self.rendering():
             return
         for c, text in ((self.canvas, "Drawing the map…"), (self.canvas3, "Drawing the plot…"),
-                        (self.canvas2, "Drawing the plot…")):
+                        (self.canvas4, "Drawing the plot…"), (self.canvas2, "Drawing the plot…")):
             if c.IsShownOnScreen():
                 c.veil(text)
         for w in self._windows():
@@ -1399,7 +1440,7 @@ class ResultsPanel(wx.Panel):
 
     def _hide_veils(self):
         """The view is on screen (or could not be drawn): no cards."""
-        for c in (self.canvas, self.canvas3, self.canvas2, *(w.canvas for w in self._windows())):
+        for c in (self.canvas, self.canvas3, self.canvas4, self.canvas2, *(w.canvas for w in self._windows())):
             c.veil(None)
 
     def _rendered(self, asked: int, done):
@@ -1413,6 +1454,7 @@ class ResultsPanel(wx.Panel):
         self.fig = done[0][1]
         self.fig2 = next((fig for canvas, fig, _ in done if canvas is self.canvas2), self.fig2)
         self.fig3 = next((fig for canvas, fig, _ in done if canvas is self.canvas3), self.fig3)
+        self.fig4 = next((fig for canvas, fig, _ in done if canvas is self.canvas4), self.fig4)
         self.toolbar.update()                   # the zoom history belonged to the previous figure
         for w in self._windows():
             fig = next((fig for canvas, fig, _ in done if canvas is w.canvas), None)
@@ -1435,7 +1477,7 @@ class ResultsPanel(wx.Panel):
         renders whatever figure a canvas holds on the GUI thread (the old maps with arrows: 0.75 s in
         test_jobs_run_off_the_gui_thread). They are all rendered again in the background right after, so they
         show nothing until then."""
-        for c in (self.canvas, self.canvas3, self.canvas2):
+        for c in (self.canvas, self.canvas3, self.canvas4, self.canvas2):
             c.figure.clear()
 
     def _px(self, inches: float) -> int:
@@ -1450,7 +1492,7 @@ class ResultsPanel(wx.Panel):
         width (plots.heatmap_height_in: no empty bands above and below them); the cross-section (a route's, when
         ticked) and the spectrum have heights of their own (plots.section_height_in, SPECTRUM_IN); all as wide as
         the page. The page then scrolls over all of them."""
-        from ..report.plots import STEP_IN, heatmap_height_in, section_height_in
+        from ..report.plots import STEP_IN, heatmap_height_in, section_height_in, spectrum_height_in
         w, h = self.page.GetClientSize()
         inch = self._px(1.0)
         if rr.kind in CURVE_KINDS:              # the curves: the page's height, as a map would get at most
@@ -1465,7 +1507,8 @@ class ResultsPanel(wx.Panel):
                    # height was 0 for a PDN view: the decap plot was laid out with no height, never seen)
                    (self.canvas3, (self._px(STEP_IN) if rr.kind in ("bode", "pdn") else
                                    self._px(section_height_in(self.board, rr, w / inch))) if self.canvas3.IsShown() else 120),
-                   (self.canvas2, self._px(SPECTRUM_IN)))
+                   (self.canvas4, self._px(STEP_IN) if self.canvas4.IsShown() else 120),
+                   (self.canvas2, self._px(spectrum_height_in(rr, SPECTRUM_IN))))
         for c, h in heights:
             if c.GetMinSize().height != h:
                 c.SetMinSize((self.FromDIP(150), h))
@@ -1588,6 +1631,11 @@ class ResultsPanel(wx.Panel):
         b = self.marks_button
         self.PopupMenu(menu, b.GetPosition() + wx.Point(0, b.GetSize().height))
         menu.Destroy()
+
+    @staticmethod
+    def edges_shown(rr) -> bool:
+        """A signal route's view with its receivers' answer to the driver's edge (RouteResult.edges)."""
+        return rr is not None and rr.kind == "route" and bool(getattr(rr, "edges", None))
 
     def section_shown(self, rr=None) -> bool:
         """The cross-section is wanted (its box ticked) and the view has one (a signal route)."""

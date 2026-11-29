@@ -362,7 +362,139 @@ def _route(rr, rules) -> list[Kpi]:
         m = rr.worst["margin_db"]
         out.append(("radiated margin", f"{m:+.1f} dB", f"@ {rr.worst['f'] / 1e6:.4g} MHz",
                     _margin_status(m, warn_db), "worst harmonic against the radiated limit (negative: over)"))
+    out += _return_tiles(rr)
+    out += _split_tiles(rr)
+    out += _line_tiles(rr)
+    out += _receiver_tiles(rr, rules)
     return out
+
+
+def _return_tiles(rr) -> list[Kpi]:
+    """A signal route's return under it (RouteResult.return_under [A136]): its lowest share away from the ends, where,
+    and the layer change near it; amber under 70 %."""
+    ru = getattr(rr, "return_under", None)
+    if not ru:
+        return []
+    near = ru.get("near")
+    at = f"at {ru['s_mm']:.1f} mm" + (f", {abs(near['s_mm'] - ru['s_mm']):.1f} mm from the layer change "
+                                      f"{near['from']}→{near['to']}" if near and abs(near["s_mm"] - ru["s_mm"]) < 5
+                                      else "")
+    nb = ru.get("nearest")
+    if nb:                                  # the via or part nearest the spot that carries the return across
+        at += f"; nearest return path {nb['name']} {nb['distance_mm']:.1f} mm away"
+    tip = (f"the return current right under the route (all layers, within ±{ru['half_mm']:.1f} mm, twice the trace's "
+           "height over its plane, in phase with the signal) against what a perfect plane keeps there "
+           f"({ru['ideal'] * 100:.0f} % of it), its lowest away from the route's ends: {ru['share'] * 100:.0f} % of "
+           f"ideal {at}; along the route on average {ru['mean'] * 100:.0f} %. Under 70 % the return has left the route "
+           "there (a gap or slot in its plane): the cross-section below marks it")
+    return [("return under the route", f"{ru['share'] * 100:.0f} % of ideal", at, "warn" if ru["low"] else "ok",
+             tip)]
+
+
+def _split_tiles(rr) -> list[Kpi]:
+    """Where a signal route's emission comes from (RouteResult.emission_split [A135]): the stretch that stands out,
+    or spread along it; and what a 2x slower edge gains at the worst harmonic."""
+    from ..report.formats import split_line
+    sp = getattr(rr, "emission_split", None)
+    if not sp:
+        return []
+    top = sp.get("top") or []
+    value = (f"{top[0]['share'] * 100:.0f} % (even {top[0].get('even', 0) * 100:.0f} %) {top[0]['what']}" if top
+             else "spread along the route")
+    value += f" @ {sp['f'] / 1e6:.4g} MHz"
+    sl = sp.get("slower")
+    sub = (f"a 2x slower edge: {sl['gain_db']:+.1f} dB" if sl and sl["gain_db"] >= 0.5 else
+           "a slower edge gains little (the worst harmonic is below its corner)" if sl else "")
+    return [("emission from", value, sub, "", split_line(sp))]
+
+
+def _line_tiles(rr) -> list[Kpi]:
+    """A signal route's line (RouteResult.line [A134]): the line the receiver hangs on (behind the path's last
+    op-amp or inductor / capacitor, if any): its Z0, delay, and whether it is a transmission line for the edge
+    (then the match at its ends: Γ at the driver and at the receiver)."""
+    from ..components.values import format_si
+    ln = getattr(rr, "line", None)
+    if not ln or ln.get("z0_min") is None:
+        return []
+    z = (f"{ln['z0_min']:.0f} Ω" if ln["z0_max"] - ln["z0_min"] < 2 else f"{ln['z0_min']:.0f}-{ln['z0_max']:.0f} Ω")
+
+    def t(x):
+        """A time in words, 3 digits."""
+        return format_si(float(f"{x:.3g}"), "s")
+    where = "" if ln["from"] == "driver" else f" after {ln['from']}"
+    gs, gl = ln["gamma_source"], ln["gamma_load"]
+    if ln["long"]:
+        ends = (f"Γ {gs:+.2f} at the driver, " if gs is not None else f"from {ln['from']}, ") + f"{gl:+.2f} at the receiver"
+        sub = f"{ln['length_mm']:.0f} mm{where}, {t(ln['t_d'])}: long for the edge; {ends}"
+        # amber when both ends reflect and the simulated edge does ring (a series R further along may damp it)
+        rings = max(((e["metrics"].get("overshoot_pct") or 0.0) for e in (getattr(rr, "edges", None) or [])),
+                    default=100.0) > 10.0
+        st = "warn" if (gs is None or abs(gs) > 0.33) and gl > 0.33 and rings else "ok"
+    else:
+        sub, st = f"{ln['length_mm']:.0f} mm{where}, {t(ln['t_d'])}: short for the edge (lumped)", "ok"
+    src = (f"the driver's end {ln['r_source']:.0f} Ω (driver" + (f" and {', '.join(ln['series'])}" if ln["series"]
+                                                                 else "") + ")") if ln["r_source"] is not None else         f"it starts behind {ln['from']}, which isolates it from the driver at a fast edge"
+    tip = (f"the line the receiver hangs on: {ln['length_mm']:.0f} mm{where}, Z0 {z}, εeff {ln['eeff']:.2f}, one-way "
+           f"delay {t(ln['t_d'])} (the whole path {t(ln['t_d_path'])}, {ln['segments']} line(s) between op-amps and "
+           f"series L / C). Longer than a sixth of the edge ({t(ln['edge'])}) it is a transmission line: reflecting "
+           "at both ends it rings; matching one end stops it (a series resistor at the driver making it Z0, or a "
+           f"termination at the receiver). Here {src}"
+           + (f"; {', '.join(ln['series_further'])} further along the line damps it too" if ln.get("series_further")
+              else "") + "; the receiver "
+           + (f"terminated with {ln['load_ohms']:.0f} Ω ({', '.join(ln['terminations']) or 'load_ohms'})"
+              if ln["load_ohms"] else "an input capacitance (an open end for a fast edge)"))
+    return [("line", f"Z0 {z}", sub, st, tip)]
+
+
+def _receiver_tiles(rr, rules) -> list[Kpi]:
+    """A signal route's receiver: the driver's real edge there (RouteResult.edges [A132]): the overshoot (the worst
+    receiver), its rise against the driver's and when it settles."""
+    from ..components.values import format_si
+    edges = list(getattr(rr, "edges", None) or [])
+    if not edges:
+        return []
+
+    def over(e):
+        """An edge's overshoot in % (0 when it has none, or no final level: AC-coupled)."""
+        return e["metrics"].get("overshoot_pct") or 0.0
+    e = max(edges, key=over)
+    m = e["metrics"]
+    name = e["name"].split("→")[-1].strip()
+    limit = getattr(rules, "signal_overshoot_pct", 10.0)
+    high = e["low"] + e["swing"]
+    def t(x):
+        """A time in words, 3 digits ("2.6 ns")."""
+        return format_si(float(f"{x:.3g}"), "s")
+    settles = m.get("settling")
+    lin = e.get("linear_final")
+    if e.get("held") and lin is not None and abs(lin - m["v_final"]) > 0.05 * max(e["swing"], 1e-9):
+        return [("at the receiver", f"held at {m['v_final']:.3g} V", f"{name}: an op-amp's supply limit "
+                 f"(unheld: {lin:.3g} V)", "warn",
+                 "the driver's edge at the receiver with the path's op-amps held within their supplies: an output "
+                 "runs into its rail, so the receiver sits there; the linear circuit would settle at the level in "
+                 "brackets (an inverting stage on a single supply, or too much gain for the supply)")]
+    if m.get("rise") is None:               # AC-coupled (no final level): its peak, and when it has decayed
+        return [("at the receiver", f"{m['v_peak']:.3g} V peak",
+                 f"{name}: AC-coupled" + (f", decays in {t(settles)}" if settles else ""), "",
+                 "the driver's edge at the receiver: the path blocks DC (a series capacitor), so the edge arrives "
+                 "as a peak that decays")]
+    if e.get("unlimited"):                  # an op-amp with no known supply: a level no real output reaches
+        return [("at the receiver", "supply unknown", f"{name}: an op-amp's output is not held (linear "
+                 f"{m['v_final']:.3g} V)", "warn",
+                 "the driver's edge at the receiver through the path's op-amp, linear: its supply pins are not on "
+                 "known rails, so its output is not held within them and this level may be one it cannot reach. "
+                 "Name the supply rails (a net with its voltage in the name, or safety: voltages) to see the real "
+                 "edge")]
+    past = max(m["v_peak"] - high, e["low"] - m["v_min"], 0.0)
+    sub = (f"{name}: rise {t(m['rise'])} (driver {t(m['t_r_in'])})"
+           + (f", settles {t(settles)}" if settles else ""))
+    tip = ("the driver's real edge (its rise time and swing) at the receiver, from the path's circuit: overshoot over "
+           "the final level, the 10-90 % rise, the settling into ±2 %"
+           + (f". It peaks {past:.2g} V past the driver's rail: in a real receiver its input clamps (ESD diodes) "
+              "carry that, and the ringing is the path's (a series resistor at the driver near Z0 minus the driver's "
+              "own resistance damps it)" if past > 0.05 else ""))
+    st = "warn" if over(e) > limit else "ok"
+    return [("at the receiver", f"{over(e):+.0f} % overshoot" if over(e) else "no overshoot", sub, st, tip)]
 
 
 def _bridge(b, rules) -> list[Kpi]:

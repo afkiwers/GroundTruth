@@ -521,6 +521,8 @@ class RuleSettings:
     resonance_db: float = 10.0            # flag a plane resonance raising the loop moment this much over f0
     overshoot_warning: float = 0.25       # converter switch-node overshoot L·di/dt as a fraction of v_in
     overshoot_error: float = 0.5
+    signal_overshoot_pct: float = 10.0    # a signal's overshoot at its receiver (driver's real edge) above this: a
+                                          # warning (signal_overshoot) [A133]
     current_density_warning: float = 50.0  # A/mm², converter DC paths: copper (1 mm average) and via plating [A40]
     current_density_error: float = 100.0
     via_load_warning: float = 100.0         # % of a via's IPC-2221 capacity (10 K rise)
@@ -1453,6 +1455,7 @@ def config_from_data(data: Any) -> Config:
             resonance_db=_num(r.get("resonance_db", 10.0), "rules.resonance_db"),
             overshoot_warning=_num(r.get("overshoot_warning", 0.25), "rules.overshoot_warning"),
             overshoot_error=_num(r.get("overshoot_error", 0.5), "rules.overshoot_error"),
+            signal_overshoot_pct=_num(r.get("signal_overshoot_pct", 10.0), "rules.signal_overshoot_pct"),
             current_density_warning=_num(r.get("current_density_warning", 50.0), "rules.current_density_warning"),
             current_density_error=_num(r.get("current_density_error", 100.0), "rules.current_density_error"),
             via_load_warning=_num(r.get("via_load_warning", 100.0), "rules.via_load_warning"),

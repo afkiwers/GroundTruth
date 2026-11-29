@@ -142,6 +142,17 @@ class RouteResult:
     path: dict = field(default_factory=dict)              # the signal path at the worst harmonic (path_summary)
     responses: list = field(default_factory=list)         # Bode / pole-zero responses (analysis/transfer.Response)
     emissions: list[dict] = field(default_factory=list)
+    # the receivers' answer to the driver's real edge, in volts (transfer.edge_response): one per receiver
+    # response, {"name", "t", "v", "metrics", "t_r", "swing", "low"} [A132]
+    edges: list = field(default_factory=list)
+    # the line the signal travels (line_properties): Z0 range, εeff, delay, electrical length against the edge,
+    # the reflection coefficients at the driver and at the receiver [A134]
+    line: Optional[dict] = None
+    # where the radiating loop is (emission_split.split_moment at the worst harmonic's nearest fine solve): the
+    # stretches' shares along the route, the largest named, and what a 2x slower edge gains [A135]
+    emission_split: Optional[dict] = None
+    # the return under the route along it (return_under): its lowest share away from the ends and where [A136]
+    return_under: Optional[dict] = None
     limit_name: str = ""                      # the radiated limit the emissions are judged against, in words
     limit_spec: object = None                 # and that limit itself (a CISPR 32 class, or emi.RadiatedLimit): the plot
     worst: Optional[dict] = None
@@ -158,6 +169,7 @@ class RouteResult:
         skip = ("grid", "layer_grids", "sheet_current", "sheet_vectors", "terminal_vectors", "section", "board_maps")
         d = {k: v for k, v in self.__dict__.items() if k not in skip}
         d["responses"] = [r.summary() for r in getattr(self, "responses", ())]
+        d["edges"] = [_plain_edge(e) for e in getattr(self, "edges", ())]
         if d.get("limit_spec") is not None and not isinstance(d["limit_spec"], str):
             import dataclasses
             d["limit_spec"] = dataclasses.asdict(d["limit_spec"])      # a user / RE102 limit as plain data
@@ -3052,6 +3064,306 @@ def route_model_fallback(setups: list) -> list:
     return out
 
 
+def _plain_edge(e: dict, points: int = 400) -> dict:
+    """A receiver edge (receiver_edges) as JSON data: its figures and the curve decimated to `points`."""
+    t, v = np.asarray(e["t"]), np.asarray(e["v"])
+    k = np.unique(np.linspace(0, len(t) - 1, min(points, len(t))).astype(int))
+    return {**{key: e[key] for key in ("name", "metrics", "t_r", "swing", "low", "held", "unlimited", "linear_final", "fall") if key in e},
+            "t": [float(t[i]) for i in k], "v": [float(v[i]) for i in k]}
+
+
+def receiver_edges(responses: list, spec, path: Optional[dict] = None) -> list:
+    """Each receiver's answer to the driver's real rising edge (transfer.edge_response), in volts: from every
+    response through the path to a receiver ("NET: DRIVER → RECEIVER", a voltage ratio with a step), the edge of the
+    net's rise_time and its swing (amplitude_v above offset_v). Where the path's op-amps have known supplies the step
+    in volts with their outputs held within them (step["large"], analysis/swing.py) is the one ramped (the ramp's
+    average over a held stretch is approximate: the hold is not linear); an op-amp without known supplies leaves the
+    edge unlimited, and the edge says so ("unlimited": a level a real output cannot reach)."""
+    from .transfer import edge_response
+    amps = [e for e in (path or {}).get("elements", ()) if e.get("kind") == "amp"]
+    out = []
+    for r in responses:
+        st = getattr(r, "step", None)
+        if not st or getattr(r, "quantity", "") == "impedance" or getattr(r, "margin", None) or "→" not in r.name:
+            continue
+        lg = st.get("large")
+        if lg:                                  # in volts, the outputs held within their supplies
+            y = np.asarray(lg["y"], float)
+            y0 = float(y[0])
+            held = {"t": lg["t"], "y": y - y0, "metrics": {"final": float(lg["final"]) - y0}}
+            e = edge_response(held, spec.rise_time, 1.0, y0)
+            if e is not None:
+                e["swing"], e["low"] = spec.amplitude_v, spec.offset_v or 0.0     # the driver's, for the plot
+                e["held"] = list(lg.get("rails") or ())
+                fin = (st.get("metrics") or {}).get("final")
+                if fin is not None:             # where the unheld circuit would settle, in volts
+                    e["linear_final"] = (spec.offset_v or 0.0) + spec.amplitude_v * float(fin)
+        else:
+            e = edge_response(st, spec.rise_time, spec.amplitude_v, spec.offset_v or 0.0)
+            if e is not None and amps:
+                e["unlimited"] = True           # an op-amp in the path with no known supply: not held
+            if e is not None and spec.fall_time and spec.fall_time != spec.rise_time:
+                # the falling edge: the same linear path, ramped over fall_time, mirrored (its overshoot is the
+                # undershoot below the low level); kept when it rings more than the rising one
+                f = edge_response(st, spec.fall_time, spec.amplitude_v, spec.offset_v or 0.0)
+                if f is not None:
+                    e["fall"] = {"metrics": f["metrics"], "t_r": f["t_r"]}
+        if e is not None:
+            out.append({"name": r.name, **e})
+    return out
+
+
+LIGHT_C = 299_792_458.0      # m/s
+DAMPED_ZETA = 0.6            # the damping a fix aims at: ~10 % overshoot for a second-order step [Ogata 2010]
+
+
+def line_delay(res) -> float:
+    """The one-way delay (s) of the line the driver sees: its segment (line_segments: up to the first op-amp or
+    non-resistive series part, a series resistor included), Σ length·√εeff / c; 0 when the path has none."""
+    segs = line_segments(res, 0.0)
+    return segs[0]["t_d"] if segs and segs[0]["from"] == "driver" else 0.0
+
+
+RESISTIVE = ("resistor", "short")      # series parts that do not break a line into segments (a series R, a 0R)
+NEAR_END = 0.15                         # a series R or a shunt R within this share of a segment's delay of its end
+
+
+def line_segments(res, edge: float = 0.0, config=None) -> list[dict]:
+    """The path split into the lines a reflection can ring on (RouteResult.path elements) [A134]: at each op-amp and
+    each series part that is not a resistor or a short (an inductor, a ferrite, a capacitor isolates the lines on its
+    two sides at a fast edge). Each segment: its line stretches' length, delay and Z0s, what starts and ends it
+    ("driver", "receiver", or a part's reference), the series resistors within NEAR_END of its start and the shunt
+    resistors within NEAR_END of its end (or, whichever is more, within edge/10 of delay of it: electrically at the end
+    for an edge of `edge` seconds)."""
+    out, cur, begin = [], [], "driver"
+    f_knee = 0.35 / edge if edge > 0 else 0.0     # the edge's knee frequency [Johnson 1993]
+
+    def isolates(e) -> bool:
+        """A series part that splits the line: an op-amp; a part other than a resistor or a short whose impedance at
+        the edge's knee is more than the line's Z0 (a 1 µH inductor, a ferrite), not a coupling capacitor that is
+        a short for the edge (100 nF: a few ohms at GHz). Without the part's model or the edge: every non-resistive
+        part splits."""
+        if e.get("kind") == "amp":
+            return True
+        if e.get("kind") != "part" or e.get("model") in RESISTIVE:
+            return False
+        m = config.model_for(e["ref"]) if config is not None and e.get("ref") else None
+        if m is None or not f_knee:
+            return True
+        z = m.impedance(f_knee)
+        z0 = next((x.get("z0") for x in reversed(cur) if x.get("kind") == "line" and x.get("z0")), 50.0)
+        return z is None or abs(z) > z0
+
+    def close(end):
+        """The segment so far, ended by `end`."""
+        lines = [e for e in cur if e.get("kind") == "line"]
+        if lines:
+            out.append({"from": begin, "to": end, "elements": list(cur), "lines": lines})
+    for e in (res.path or {}).get("elements", ()):
+        if isolates(e):
+            close(e.get("ref") or "an op-amp")
+            cur, begin = [], e.get("ref") or "an op-amp"
+            continue
+        cur.append(e)
+    close("receiver")
+    for seg in out:
+        delay, at = 0.0, []
+        for e in seg["elements"]:
+            if e.get("kind") == "line":
+                delay += e["length_mm"] * 1e-3 * math.sqrt(max(e.get("eeff") or 1.0, 1.0)) / LIGHT_C
+            at.append(delay)
+        total = max(delay, 1e-18)
+        near = max(NEAR_END * total, edge / 10)
+        seg["t_d"] = delay
+        seg["length_mm"] = sum(e["length_mm"] for e in seg["lines"])
+        seg["eeff"] = sum(e["length_mm"] * (e.get("eeff") or 1.0) for e in seg["lines"]) / max(seg["length_mm"], 1e-9)
+        seg["z0s"] = [e["z0"] for e in seg["lines"] if e.get("z0")]
+        seg["series_r"] = [e for e, d in zip(seg["elements"], at)
+                           if e.get("kind") == "part" and e.get("model") in RESISTIVE and d <= near
+                           and e.get("z_ohm") is not None]
+        seg["mid_r"] = [e for e, d in zip(seg["elements"], at)        # a series R further along: it damps, too
+                        if e.get("kind") == "part" and e.get("model") in ("resistor",) and d > near]
+        seg["end_r"] = [e for e, d in zip(seg["elements"], at)
+                        if e.get("kind") == "shunt" and e.get("model") in ("resistor",) and d >= total - near
+                        and e.get("z_ohm")]
+    return out
+
+
+def line_properties(res, spec, config) -> Optional[dict]:
+    """The line the receiver hangs on (line_segments' last segment) [A134]: its length, Z0's range and length-weighted
+    εeff, its one-way delay t_d = Σ length·√εeff / c, whether it is electrically long for the edge (t_d > t_r / 6
+    [Johnson 1993]: a transmission line, its ends' match matters), and the reflection coefficients
+    Γ = (R − Z0)/(R + Z0) at its driver end (the driver's resistance and the series resistors near it; None when the
+    segment starts behind an inductor, a capacitor or an op-amp, which the tile names) and at the receiver (the
+    termination: load_ohms in parallel with the shunt resistors near the receiver; else +1, an input capacitance
+    reflecting a fast edge as an open end). The whole path's delay and its segments are kept too."""
+    edge = min(spec.rise_time, spec.fall_time or spec.rise_time)
+    segs = line_segments(res, edge, config)
+    if not segs:
+        return None
+    seg = segs[-1]
+    a = config.analysis
+    z_first = seg["lines"][0].get("z0") or 0.0
+    z_last = seg["lines"][-1].get("z0") or 0.0
+    r_src = None
+    if seg["from"] == "driver":
+        r_src = (spec.driver_ohms if spec.driver_ohms is not None else a.driver_ohms) + sum(
+            e["z_ohm"] for e in seg["series_r"])
+    r_load = None
+    if seg["to"] == "receiver":
+        for r in ([spec.load_ohms] if spec.load_ohms else []) + [e["z_ohm"] for e in seg["end_r"]]:
+            r_load = r if r_load is None else r_load * r / (r_load + r)
+    gs = (r_src - z_first) / (r_src + z_first) if r_src is not None and z_first else None
+    gl = (r_load - z_last) / (r_load + z_last) if r_load and z_last else 1.0
+    return {"length_mm": seg["length_mm"], "z0_min": min(seg["z0s"]) if seg["z0s"] else None,
+            "z0_max": max(seg["z0s"]) if seg["z0s"] else None, "eeff": seg["eeff"], "t_d": seg["t_d"],
+            "long": seg["t_d"] > edge / 6, "edge": edge, "from": seg["from"], "r_source": r_src,
+            "series": [e["ref"] for e in seg["series_r"]], "series_further": [e["ref"] for e in seg["mid_r"]],
+            "gamma_source": gs, "gamma_load": gl,
+            "load_ohms": r_load, "terminations": [e["ref"] for e in seg["end_r"]],
+            "t_d_path": sum(x["t_d"] for x in segs), "segments": len(segs)}
+
+
+def layer_changes(sec: Optional[dict]) -> list[tuple]:
+    """The signal's layer changes along the route from its cross-section's via pieces (analysis/section.py lists a
+    via's barrel piece by piece: F.Cu→In1.Cu, In1.Cu→In2.Cu, In2.Cu→B.Cu at one position): one (s_mm, from, to) per
+    position, from the first piece's top layer to the last piece's bottom one."""
+    by_s: dict = {}
+    for s, a, b in (sec or {}).get("vias", ()):
+        key = round(float(s), 3)
+        by_s.setdefault(key, []).append((a, b))
+    return [(s, pieces[0][0], pieces[-1][1]) for s, pieces in sorted(by_s.items())]
+
+
+RETURN_LOW = 0.70             # the return under the route below this share somewhere: said so (tile, section) [A136]
+
+
+def return_under(sec: Optional[dict], transfers_: list = (), route_xy: list = (), h_mm: float = 0.0,
+                 full: Optional[dict] = None) -> Optional[dict]:
+    """The return current under the route along it, from a cross-section in a narrow band (analysis/section.py: the
+    return crossing each cut within ±half, per layer, in phase with the signal): the share at each station (all
+    layers added) against the ideal one, the share a return spreading as 1/(1 + (x/h)²) under a trace h above its
+    plane leaves in that band, (2/π)·atan(half/h) [Johnson 1993] (100 %: as under a perfect plane), its lowest away
+    from the route's ends (within max(1 mm, 5 % of the length) of an end the ICs' own pins
+    and return vias carry it, a step the section shows but that is not a gap), where, and the layer changes near it
+    [A136], and the via or part carrying the return nearest to that spot (transfers_, with route_xy to place it on
+    the board): where the return can cross to another plane or net there. {"s_mm", "share", "low" (below
+    RETURN_LOW), "mean", "near" (the nearest layer change, or None), "nearest" ({"name", "distance_mm", "fraction"}
+    or None)}."""
+    if not sec or not len(sec.get("s_mm", ())):
+        return None
+    s = np.asarray(sec["s_mm"], float)
+    ideal = 2 / math.pi * math.atan(sec["half_mm"] / h_mm) if h_mm > 0 else 1.0
+    total = np.asarray(sec["I"]).real.sum(axis=0) / ideal
+    length = float(sec.get("length_mm") or (s[-1] if len(s) else 0.0))
+    end = max(1.0, 0.05 * length)
+    inner = (s > end) & (s < length - end)
+    if not inner.any():
+        return None
+    k = int(np.argmin(np.where(inner, total, np.inf)))
+    vias = [(abs(v[0] - s[k]), v) for v in layer_changes(full or sec)]
+    near = min(vias)[1] if vias else None
+    nearest = None
+    points = [t for t in transfers_ if t.get("kind") != "capacitance" and t.get("x") is not None]
+    if points and route_xy:
+        from .emission_split import _points_at, _polyline
+        poly = _polyline(route_xy)
+        if len(poly) >= 2:
+            x, y = _points_at(poly, np.array([s[k]]))[0]
+            t = min(points, key=lambda q: math.hypot(q["x"] - x, q["y"] - y))
+            nearest = {"name": t["name"], "distance_mm": float(math.hypot(t["x"] - x, t["y"] - y)),
+                       "fraction": float(t.get("fraction", 0.0))}
+    return {"s_mm": float(s[k]), "share": float(total[k]), "low": bool(total[k] < RETURN_LOW),
+            "mean": float(np.mean(total[inner])), "half_mm": float(sec["half_mm"]), "ideal": ideal,
+            "near": {"s_mm": near[0], "from": near[1], "to": near[2]} if near is not None else None,
+            "nearest": nearest}
+
+
+def emission_split_of(setup, res) -> Optional[dict]:
+    """The route's radiating moment split along it (emission_split.split_moment) at the fine model's solve nearest the
+    worst harmonic, its largest stretches named by the layer changes there, and the gain of a 2x slower edge
+    (edge_gain_db) [A135]; None without a solve or a worst harmonic."""
+    from .emission_split import edge_gain_db, split_moment, top_stretches
+    sols = setup.fine.ok() if setup.fine is not None else {}
+    if not sols or res.worst is None:
+        return None
+    f = min(sols, key=lambda x: abs(math.log(x / res.worst["f"])))
+    g0 = setup.fine.build.grids[0]
+    try:
+        sp = split_moment(setup.fine.exc.stack, setup.fine.exc.trace, sols[f], (g0.x0, g0.y0), res.route_xy)
+    except (ValueError, IndexError, AttributeError):    # a model this cannot read: no split, the rest stands
+        sp = None
+    if sp is None:
+        return None
+    feats = [(s, f"the layer change {a}→{b}") for s, a, b in layer_changes(res.section)]
+    ru = res.return_under
+    if ru and ru["low"]:                  # where the return leaves the route (a slot or gap under it) [A136]
+        feats.insert(0, (ru["s_mm"], "where the return leaves the route (a gap in its plane)"))
+    feats += [(0.0, "the driver's end (its pin and return)"), (sp["length_mm"], "the receiver's end (its pin and "
+                                                                                 "return)")]
+    # the edge that shapes the spectrum's top: the faster of rise and fall (simulate._signal_harmonics' edge)
+    edge = min(setup.spec.rise_time, setup.spec.fall_time or setup.spec.rise_time)
+    sp.update(f=f, top=top_stretches(sp, feats), slower=edge_gain_db(res.emissions, edge))
+    return sp
+
+
+def ringing_period(e: dict) -> float:
+    """The period (s) of a receiver edge's ringing: twice the time from its peak to the next minimum below the
+    final level (0 when it does not ring)."""
+    t, v = np.asarray(e["t"]), np.asarray(e["v"])
+    m = e["metrics"]
+    fin = m.get("v_final")
+    k = int(np.argmax(v))
+    if fin is None or k >= len(v) - 2:
+        return 0.0
+    after = v[k:] - fin
+    below = np.nonzero(after < 0)[0]
+    if not len(below):
+        return 0.0
+    j = k + int(below[0])
+    j = j + int(np.argmin(v[j:j + max(len(v) // 4, 2)]))
+    return 2 * float(t[j] - t[k])
+
+
+def overshoot_text(res, e: dict, spec, a) -> str:
+    """A signal_overshoot issue's message: the receiver's overshoot with the driver's real edge, and what damps it
+    [A133]. A line electrically long for the edge (t_d > t_r / 6 [Johnson 1993], t_d its delay from the driver to the
+    first part) that rings at its round trip (a period within 2-8 t_d) rings by reflection: a series resistance at
+    the driver of Z0 in all (Z0 less the driver's and the series parts' already there) matches it. Otherwise it rings
+    as a lumped LC: its damping ζ, read from the overshoot p (ζ = −ln p / √(π² + ln² p) [Ogata 2010]), grows in
+    proportion to the series resistance, so R_total · DAMPED_ZETA / ζ brings it to about 10 %."""
+    from ..components.values import format_si
+    m = e["metrics"]
+    p = (m["overshoot_pct"] or 0.0) / 100
+    name = e["name"].split(": ", 1)[-1]
+    t_r, which = e["t_r"], e.get("edge", "rising")
+    head = (f"{name}: the driver's {format_si(float(f'{t_r:.3g}'), 's')} {which} edge "
+            f"overshoots {m['overshoot_pct']:.0f} % at the receiver ("
+            + (f"to {e['low'] - m['overshoot_pct'] / 100 * e['swing']:.2f} V, below its low level"
+               if which == "falling" else f"peak {m['v_peak']:.2f} V")
+            + f" on a {e['swing']:.3g} V swing)")
+    r_drv = spec.driver_ohms if spec.driver_ohms is not None else a.driver_ohms
+    r_now = r_drv + (res.series_ohms or 0.0)
+    t_d = line_delay(res)
+    period = ringing_period(e)
+    if t_d > 0 and t_d > e["t_r"] / 6 and res.z0 and 2 * t_d <= period <= 8 * t_d:
+        r_add = res.z0 - r_now
+        fix = (f"about {r_add:.0f} Ω more in series at the driver (Z0 {res.z0:.0f} Ω in all; now {r_now:.0f} Ω)"
+               if r_add > 1 else f"the series resistance is already Z0 ({r_now:.0f} Ω): a termination at the "
+               "receiver instead")
+        return (head + f"; the line is electrically long for the edge (t_d {format_si(float(f'{t_d:.3g}'), 's')}"
+                f" > t_r/6) and rings at its round trip: by reflection. {fix[0].upper() + fix[1:]} matches it")
+    if 0 < p < 1:
+        zeta = -math.log(p) / math.sqrt(math.pi ** 2 + math.log(p) ** 2)
+        r_new = r_now * DAMPED_ZETA / zeta
+        ring = (f"its ringing ({format_si(float(f'{1 / period:.3g}'), 'Hz')}) is an LC's, not the line's round trip"
+                if period > 0 else "it rings as an LC")
+        return (head + f"; {ring} (damping ζ ≈ {zeta:.2f}): about "
+                f"{r_new:.0f} Ω in series in all (now {r_now:.0f} Ω: driver and series parts) damps it to ~10 %, "
+                "or less inductance in the path")
+    return head
+
+
 def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     """Ideal reference, emissions, layer shares, transfers and Tier 2 issues from the solved frequencies."""
     config = model.config
@@ -3129,6 +3441,8 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
         res.path = path_summary(*setup.path, res.worst["f"] if res.worst else float(freqs[0]))
     if setup.response_fn is not None:
         res.responses = path_responses(setup, res.net, model)
+        res.edges = receiver_edges(res.responses, setup.spec, res.path)
+    res.line = line_properties(res, setup.spec, model.config)
 
     # Plane resonance: strongest rise of the loop moment over its low-frequency value
     if setup.cavity is not None and len(fs) > 1:
@@ -3173,6 +3487,12 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     res.section = route_section(rep, setup.fine.build, route, own, corridor_mm(setup.h_mm))
     pins = [setup.drv_ret.position, setup.rcv_ret.position]
     res.transfers = transfers(setup.fine.build, setup.fine.exc.stack, rep, route, pins, own)
+    # the return under the route in a band of max(2h, 1.5 cells) (the section's ±5 mm corridor hid a detour 3.5 mm
+    # aside), against the ideal spread's share in that band [A136]
+    half = max(2 * setup.h_mm, 1.5 * setup.fine.build.d)
+    res.return_under = return_under(route_section(rep, setup.fine.build, route, own, half), res.transfers,
+                                    res.route_xy, setup.h_mm, res.section)
+    res.emission_split = emission_split_of(setup, res)      # after the section and the return: it names them
     if setup.cavity is not None:
         crep = spectral[min(spectral, key=lambda f: abs(math.log(f / target)))]
         caps = [t for t in transfers(setup.cavity.build, setup.cavity.exc.stack, crep, route, pins)
@@ -3385,6 +3705,17 @@ def _route_issues(setup: RouteSetup, rules, a):
                     details=dict(r))
     unsolved_issue(setup, rules, f"{route.driver.pin}→{route.receiver.pin}", loc, res.reference_layer,
                    f"unsolved:{key_base}")
+    # each receiver's rising edge, and its falling edge where fall_time differs (mirrored: the same overshoot
+    # below the low level); the worst of them
+    cands = [e for e in res.edges if not e.get("unlimited")]
+    cands += [{**e, "metrics": e["fall"]["metrics"], "t_r": e["fall"]["t_r"], "edge": "falling"}
+              for e in res.edges if e.get("fall") and not e.get("unlimited")]
+    worst_edge = max(cands, key=lambda e: e["metrics"].get("overshoot_pct") or 0.0, default=None)
+    if worst_edge and (worst_edge["metrics"].get("overshoot_pct") or 0.0) > rules.signal_overshoot_pct:
+        setup.issue(rules, "signal_overshoot", overshoot_text(res, worst_edge, setup.spec, a), loc,
+                    layer=res.reference_layer, key=f"overshoot:{key_base}",
+                    details={k: worst_edge["metrics"].get(k) for k in ("overshoot_pct", "v_peak", "rise",
+                                                                       "settling")})
     if res.worst is not None and res.worst["margin_db"] < rules.emi_margin_db:
         w = res.worst
         sev = "error" if w["margin_db"] < 0 else "warning"

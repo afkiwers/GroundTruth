@@ -859,7 +859,12 @@ def _net(board, rr, issues, warn, figs, view3d) -> str:
         m = rr.worst["margin_db"]
         cards.append(_kpi("Worst margin", f"{m:+.1f} dB",
                           f"{rr.worst['e_dbuv']:.1f} dBµV/m @ {rr.worst['f'] / 1e6:.4g} MHz", _margin_cls(m, warn)))
-    cards.append(_kpi("Line", f"{rr.z0:.0f} Ω", f"series +{rr.series_ohms:g} Ω" if rr.series_ohms else "Z0"))
+    ln = getattr(rr, "line", None)
+    if ln and ln.get("z0_min") is not None:     # the line's delay and whether it is long for the edge [A134]
+        cards.append(_kpi("Line", f"{rr.z0:.0f} Ω", f"{ln['length_mm']:.0f} mm, {ln['t_d'] * 1e12:.0f} ps, "
+                          + ("long for the edge" if ln["long"] else "short for the edge")))
+    else:
+        cards.append(_kpi("Line", f"{rr.z0:.0f} Ω", f"series +{rr.series_ohms:g} Ω" if rr.series_ohms else "Z0"))
     if rr.resonance:
         r = rr.resonance
         cards.append(_kpi("Plane resonance", f"{r['rise_db']:+.1f} dB",
@@ -875,6 +880,11 @@ def _net(board, rr, issues, warn, figs, view3d) -> str:
                          f"{rr.net}: the return current layer by layer along the route, driver on the left"))
     else:
         figs.done += 1
+    if getattr(rr, "edges", None):          # the receivers: the driver's real edge there [A132]
+        from .formats import edge_line
+        from .plots import draw_edges
+        body.append(_img(figs.png(f"{rr.net} receiver", draw_edges, rr, size=(9.5, 3.4)),
+                         f"{rr.net}: " + "; ".join(edge_line(x) for x in rr.edges)))
     if rr.transfers:
         body.append("<h4>Where the return current changes layer or net</h4>" + _table(
             ["Via / part / plane pair", "Layers", "#Share of the return", "#Where"],
@@ -907,7 +917,18 @@ def _net(board, rr, issues, warn, figs, view3d) -> str:
                     f"<p class='note'>current into the path {path['i_in_ma']:.3g} mA, mean along it "
                     f"{path['i_mean_ma']:.3g} mA, at the receivers {path['v_end_v']:.3g} V (per harmonic)</p>"
                     + _table(["Stretch / part", "What", "#|Z|", "#Length (mm)"], rows, sort=False))
-    body.append(_img(figs.png(f"{rr.net} spectrum", draw_spectrum, rr, size=(9.5, 3.4)),
+    from .plots import spectrum_height_in
+    from .formats import return_line, split_line
+    said = ([return_line(rr.return_under)] if getattr(rr, "return_under", None) else []) +         ([f"emission from: {split_line(rr.emission_split)}"] if getattr(rr, "emission_split", None) else [])
+    body.extend(f"<p>{e(x[0].upper() + x[1:])}.</p>" for x in said)   # the return under it and where it radiates from
+    judged = sorted((r for r in rr.emissions if r.get("margin_db") is not None), key=lambda r: r["margin_db"])
+    if judged:                              # the five harmonics closest to the limit
+        body.append("<h4>The harmonics closest to the limit</h4>" + _table(
+            ["#Frequency", "#Estimate", "#Limit", "#Margin"],
+            ["<tr>" + "".join(f"<td>{x}</td>" for x in (f"{r['f'] / 1e6:.4g} MHz", f"{r['e_dbuv']:.1f} dBµV/m",
+                                                         f"{r['limit_dbuv']:.1f} dBµV/m", f"{r['margin_db']:+.1f} dB"))
+             + "</tr>" for r in judged[:5]], sort=False))
+    body.append(_img(figs.png(f"{rr.net} spectrum", draw_spectrum, rr, size=(9.5, spectrum_height_in(rr, 3.4))),
                      f"{rr.net}: radiated estimate per harmonic against the limit"))
     body.append(_responses(rr.net, getattr(rr, "responses", ()), figs))
     body.append(_notes(rr.notes))

@@ -1083,7 +1083,13 @@ def draw_spectrum(fig: Figure, rr: RouteResult) -> None:
     if rr.kind == "converter":
         _converter_spectrum(fig, rr)
         return
-    ax = fig.add_subplot(111)
+    # the split under it where the figure has room for both (a small figure: the spectrum alone)
+    split = getattr(rr, "emission_split", None) if rr.kind == "route" and fig.get_size_inches()[1] >= SPLIT_MIN_IN         else None
+    if split:                                 # the spectrum over where along the route it comes from [A135]
+        gs = fig.add_gridspec(2, 1, height_ratios=[2.2, 1.0])
+        ax = fig.add_subplot(gs[0])
+    else:
+        ax = fig.add_subplot(111)
     rows = rr.emissions
     if not rows:
         ax.set_axis_off()
@@ -1103,7 +1109,53 @@ def draw_spectrum(fig: Figure, rr: RouteResult) -> None:
     w_in, h_in = fig.get_size_inches()
     left_in, right_in = _lh(FS_TEXT) + _width_in("−100", FS_TICK) + 0.24, 0.25
     header = _title_and_key(ax, f"{rr.net}: differential-mode emission estimate", w_in - left_in - right_in)
-    _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + 0.08, header + 0.06)
+    if not split:
+        _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + 0.08, header + 0.06)
+        return
+    ax2 = fig.add_subplot(gs[1])
+    _draw_split(ax2, split)
+    gap_in = 0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.12          # the spectrum's tick labels, the bars' title
+    plot_h = max(h_in - header - 0.06 - (0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.08) - gap_in, 0.5)
+    _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.08, header + 0.06,
+            hspace=gap_in / (plot_h / 2))
+
+
+SPLIT_MIN_IN = 3.0       # a spectrum figure at least this tall gets a route's emission split under it
+
+
+def spectrum_height_in(rr, base: float) -> float:
+    """The spectrum figure's height (inches): `base`, half as much again for a route with its emission split below."""
+    return base * 1.5 if rr is not None and rr.kind == "route" and getattr(rr, "emission_split", None) else base
+
+
+def _draw_split(ax, split: dict) -> None:
+    """Where along the route the radiating loop is (RouteResult.emission_split [A135]): each stretch's share of the
+    loop moment as a bar against the position along the route, an even share dotted, the stretches that stand out
+    named."""
+    e = np.asarray(split["edges_mm"])
+    sh = np.asarray(split["share"]) * 100
+    mid, w = 0.5 * (e[:-1] + e[1:]), np.diff(e)
+    even = 100.0 / len(sh)
+    colours = ["#d62728" if v > 2 * even else "#1f77b4" for v in sh]
+    ax.bar(mid, sh, width=w * 0.9, color=colours)
+    ax.axhline(even, color="#7f7f7f", lw=0.7, ls=":")
+    top_v = max(float(np.max(sh)), even) if len(sh) else even
+    ax.set_ylim(min(0.0, float(np.min(sh)) * 1.2), top_v * 1.5)         # room for the names above the bars
+    length = float(e[-1])
+    for t in split.get("top", ()):
+        x = 0.5 * (t["s0"] + t["s1"])
+        y = float(np.max(sh[(mid >= t["s0"]) & (mid <= t["s1"])])) if np.any((mid >= t["s0"]) & (mid <= t["s1"]))             else t["share"] * 100
+        right = x > 0.6 * length                       # near the receiver: written leftwards, inside the plot
+        ax.annotate(f"{t['share'] * 100:.0f} % {t['what']}", (x, y), xytext=(-3 if right else 3, 2),
+                    textcoords="offset points", ha="right" if right else "left", fontsize=FS_TICK,
+                    color="#d62728", annotation_clip=True)
+    ax.set_xlim(0, length)
+    ax.set_xlabel("mm along the route, driver to receiver", fontsize=FS_TEXT)
+    ax.set_ylabel("% of m", fontsize=FS_TEXT)
+    ax.set_title(f"where it radiates from (loop moment by stretch, @ {split['f'] / 1e6:.4g} MHz; dotted: an even "
+                 "share)", fontsize=FS_TEXT, loc="left")
+    ax.tick_params(labelsize=FS_TICK)
+    ax.grid(True, axis="y", alpha=0.3)
 
 
 SECTION_NONE = "no cross-section: this view has no signal route"
@@ -1217,6 +1269,12 @@ def draw_section(fig: Figure, board: Board, rr) -> None:
         top.annotate("Σ", (1.0, total[-1]), xycoords=("axes fraction", "data"), xytext=(3, 0),
                      textcoords="offset points", va="center", fontsize=FS_TICK)
         top.axhline(100, color="#808080", lw=0.6, ls=":")
+        ru = getattr(rr, "return_under", None)
+        if ru and ru.get("low"):             # the return's lowest point away from the ends, under 70 % [A136]
+            y = float(np.interp(ru["s_mm"], s, total))     # on the Σ line; its figure is the narrow band's
+            top.plot([ru["s_mm"]], [y], marker="v", ms=8, color="#d62728", ls="none")
+            top.annotate(f"{ru['share'] * 100:.0f} % of ideal under the route", (ru["s_mm"], y), xytext=(5, -3),
+                         textcoords="offset points", fontsize=FS_TICK, color="#d62728", va="top")
         top.set_ylim(min(-10.0, float(I.min()) * 100 - 5), max(110.0, float(total.max()) + 5))
         top.set_yticks([0, 100])                     # the unit on the labels: no axis label
         top.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g} %"))
@@ -1861,6 +1919,69 @@ STEP_IN = 3.4                  # inches: the step response's figure height (the 
 def has_step(view) -> bool:
     """Whether a Bode view has a step response to draw (draw_step)."""
     return any(getattr(r, "step", None) for r in getattr(view, "responses", ()))
+
+
+def edge_window(e: dict) -> float:
+    """The time a receiver's edge plot shows (s): until it has settled (±2 %) and a little more, at least ten of
+    the driver's edges, at most the computed window."""
+    m = e["metrics"]
+    t_end = float(np.asarray(e["t"])[-1])
+    want = max(10 * e["t_r"], 1.5 * (m.get("settling") or 0.0), 3 * (m.get("t_peak") or 0.0))
+    return min(t_end, want)
+
+
+def draw_edges(fig: Figure, rr) -> None:
+    """A signal route's receivers: the driver's real edge there (RouteResult.edges, transfer.edge_response [A132]),
+    in volts against time; the driver's own ramp dashed grey, its low and high levels dotted, each receiver's
+    overshoot written beside its peak. A level past the driver's rails is what the linear circuit gives; a real
+    receiver's input clamps (its ESD diodes) hold it near a rail."""
+    fig.clear()
+    edges = list(getattr(rr, "edges", None) or [])
+    ax = fig.add_subplot(111)
+    if not edges:
+        ax.text(0.5, 0.5, "no receiver response", ha="center", va="center", transform=ax.transAxes,
+                fontsize=FS_TEXT)
+        ax.set_axis_off()
+        return
+    t_end = max(edge_window(e) for e in edges)
+    scale, unit = next(((k, u) for k, u in ((1e-3, "ms"), (1e-6, "µs"), (1e-9, "ns")) if t_end >= 2 * k),
+                       (1e-12, "ps"))
+    e0 = edges[0]
+    low, high = e0["low"], e0["low"] + e0["swing"]
+    tr = e0["t_r"]
+    ax.plot(np.array([0.0, tr, t_end]) / scale, [low, high, high], color="#7f7f7f", lw=1.0, ls="--",
+            label="driver")
+    for v in (low, high):
+        ax.axhline(v, color="#7f7f7f", lw=0.6, ls=":")
+    for k, e in enumerate(edges):
+        t = np.asarray(e["t"])
+        keep = t <= t_end
+        c = PDN_COLOURS[k % len(PDN_COLOURS)]
+        name = e["name"].split(": ", 1)[-1]
+        ax.plot(t[keep] / scale, np.asarray(e["v"])[keep], color=c, lw=1.3, label=name)
+        m = e["metrics"]
+        if m.get("overshoot_pct"):
+            ax.annotate(f"+{m['overshoot_pct']:.0f} %", (m["t_peak"] / scale, m["v_peak"]), xytext=(4, 2),
+                        textcoords="offset points", fontsize=FS_TICK, color=c)
+    ax.set_xlim(0, t_end / scale)
+    ax.set_xlabel(f"time after the driver's edge ({unit})", fontsize=FS_TEXT)
+    ax.set_ylabel("V", fontsize=FS_TEXT)
+    ax.tick_params(labelsize=FS_TICK)
+    ax.grid(True, alpha=0.3)
+    w_in, h_in = fig.get_size_inches()
+    left_in, right_in = _lh(FS_TEXT) + _width_in("−10.0", FS_TICK) + 0.24, 0.25
+    if any(e.get("unlimited") for e in edges):
+        ax.text(0.01, 0.97, "an op-amp's supply is not known: its output is not held (linear)",
+                transform=ax.transAxes, ha="left", va="top", fontsize=FS_TICK, color="#d62728")
+    header = _title_and_key(ax, f"{rr.net}: the driver's {format_si_local(tr)} edge at the receiver",
+                            w_in - left_in - right_in)
+    _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + _lh(FS_TEXT) + 0.08, header + 0.06)
+
+
+def format_si_local(t_r: float) -> str:
+    """A rise time in words for the plot's title ("1 ns")."""
+    from ..components.values import format_si
+    return format_si(float(f"{t_r:.3g}"), "s")
 
 
 def draw_step(fig: Figure, view) -> None:

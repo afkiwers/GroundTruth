@@ -538,6 +538,50 @@ def si_text(si) -> list[str]:
     return out
 
 
+def return_line(ru: dict) -> str:
+    """The return under a route (RouteResult.return_under [A136]) in words."""
+    nb = ru.get("nearest")
+    return (f"return under the route: lowest {ru['share'] * 100:.0f} % of ideal (±{ru['half_mm']:.1f} mm) at "
+            f"{ru['s_mm']:.1f} mm, mean {ru['mean'] * 100:.0f} %"
+            + (" — the return leaves the route there" if ru["low"] else "")
+            + (f"; nearest return path {nb['name']}, {nb['distance_mm']:.1f} mm away" if nb else ""))
+
+
+def split_line(sp: dict) -> str:
+    """Where a route's emission comes from (RouteResult.emission_split [A135]) in words: the stretches that stand out
+    (or spread along it) and what a 2x slower edge gains."""
+    top = sp.get("top") or []
+    where = ("; ".join(f"{t['share'] * 100:.0f} % (an even spread: {t.get('even', 0) * 100:.0f} %) from {t['what']} "
+                       f"({t['s0']:.0f}-{t['s1']:.0f} mm)" for t in top)
+             if top else "spread evenly along the route (no stretch over twice an even share)")
+    sl = sp.get("slower")
+    slow = (f"; a 2x slower edge: worst margin {sl['worst_db']:+.1f} dB ({sl['gain_db']:+.1f} dB, at "
+            f"{sl['f'] / 1e6:.4g} MHz)" if sl else "")
+    return f"the loop moment at {sp['f'] / 1e6:.4g} MHz: {where}{slow}"
+
+
+def edge_line(e: dict) -> str:
+    """A receiver edge (RouteResult.edges [A132]) in words: its overshoot, rise against the driver's and settling;
+    held at an op-amp's rail, or unlimited (an op-amp's supply unknown), said so."""
+    from ..components.values import format_si
+    m = e["metrics"]
+    name = e["name"].split(": ", 1)[-1]
+
+    def t(x):
+        """A time in words, 3 digits."""
+        return format_si(float(f"{x:.3g}"), "s")
+    if e.get("unlimited"):
+        return f"{name}: {m['v_final']:.3g} V, linear (an op-amp's supply is not known: its output is not held)"
+    lin = e.get("linear_final")
+    if e.get("held") and lin is not None and abs(lin - m["v_final"]) > 0.05 * max(e["swing"], 1e-9):
+        return f"{name}: held at {m['v_final']:.3g} V by an op-amp's supply (unheld {lin:.3g} V)"
+    if m.get("rise") is None:
+        return f"{name}: AC-coupled, peak {m['v_peak']:.3g} V" + (f", decays in {t(m['settling'])}"
+                                                                  if m.get("settling") else "")
+    return (f"{name}: overshoot {m.get('overshoot_pct') or 0:.0f} % (peak {m['v_peak']:.3g} V), rise {t(m['rise'])} "
+            f"(driver {t(m['t_r_in'])})" + (f", settles in {t(m['settling'])}" if m.get("settling") else ""))
+
+
 def to_text(issues: list[Issue], routes: list = (), warnings: list[str] = (), converters: list = (),
             dc_loads: list = (), pdn: list = (), si=None) -> str:
     """The console report: the board's notes, each power stage, DC load and route with its key figures, then the
@@ -589,6 +633,25 @@ def to_text(issues: list[Issue], routes: list = (), warnings: list[str] = (), co
                 continue
             lines.append(f"    transfer: {t['name']} ({'→'.join(t['layers'])}) carries {amount} "
                          f"the signal current, {t['distance_mm']:.1f} mm from the route")
+        if getattr(rr, "line", None) and rr.line.get("z0_min") is not None:
+            ln = rr.line
+            gs = f", Γ {ln['gamma_source']:+.2f} at the driver" if ln["gamma_source"] is not None else ""
+            where = "" if ln["from"] == "driver" else f" after {ln['from']}"
+            lines.append(f"    line{where}: {ln['length_mm']:.0f} mm, Z0 {ln['z0_min']:.0f}-{ln['z0_max']:.0f} Ω, εeff "
+                         f"{ln['eeff']:.2f}, delay {ln['t_d'] * 1e12:.0f} ps, "
+                         + (f"long for the edge{gs}, {ln['gamma_load']:+.2f} at the receiver" if ln["long"]
+                            else "short for the edge"))
+        if getattr(rr, "return_under", None):
+            ru = rr.return_under
+            lines.append(f"    {return_line(ru)}")
+        judged = sorted((r for r in rr.emissions if r.get("margin_db") is not None), key=lambda r: r["margin_db"])
+        if judged:
+            lines.append("    worst harmonics: " + ", ".join(f"{r['f'] / 1e6:.4g} MHz {r['margin_db']:+.1f} dB"
+                                                             for r in judged[:5]))
+        if getattr(rr, "emission_split", None):
+            lines.append(f"    emission from: {split_line(rr.emission_split)}")
+        for x in getattr(rr, "edges", ()) or ():
+            lines.append(f"    at the receiver: {edge_line(x)}")
         for n in rr.notes:
             lines.append(f"    note: {n}")
     for k, i in enumerate(issues, 1):

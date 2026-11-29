@@ -12,6 +12,40 @@ The Bode views (Simulate, the Signal paths tab's **Bode**, `groundtruth bode`) s
 
 A class II ceramic (X7R, X5R …) loses capacitance as the DC voltage across it rises. A part's `Cbias` (schematic field, HTTP lib parameter, or the Parts tab's **C at bias**) is its DC-bias curve: one value (`75nF`, taken at half the part's Rated Voltage), one point (`75nF@50V`: the curve C0 / (1 + (V/V1)²) through it) or 1-12 points (`95nF@10V, 66nF@30V, 39nF@50V, 20nF@80V`, or `-5%@10V, …`: a monotone cubic through them). The HTTP lib's numeric parameters can't hold the `@`: use a text template **Cbias Curve** (it wins), or **Cbias** with **Cbias Voltage**. Every run gives each capacitor its capacitance at the worst DC voltage across it (`analysis/bias.py`): a net's voltage from its name, PDN rails, the power stages and bridges, the settings' `safety: voltages:`, through series parts; else at most the supply of a low-voltage IC on it (an op-amp's, an MCU's: ≤ 18 V), else at most a divider's top; else 0 V (the nominal C, named in a note). C0G / NP0, tantalum and electrolytics keep their C. The Parts tab's **C in circuit**, the report's *Capacitors at their DC bias* table and the JSON's `capacitors_at_bias` show what was used; the plugin's help (Cbias) has a worked chart.
 
+## A signal at its receiver
+
+**The return under the route.** Each signal path's return within twice its height of the route against what a
+perfect plane keeps there (`return_under` in the JSON, [A136]), its lowest away from the ends, and the nearest via
+or part carrying the return; under 70 % of ideal (a slot or gap in its plane) the tile is amber and the
+cross-section marks the spot. A microstrip 1.51 mm over its plane: 103 % over a whole plane; a slot from one side
+ending 4 mm from the trace 0 %, 3 mm 44 %, 2 mm 96 % (within the return's own spread). The
+console and HTML reports list the five harmonics closest to the limit.
+
+**Where the emission comes from.** Each signal path's view splits its loop moment at the worst harmonic into 40
+stretches along the route (`emission_split` in the JSON, [A135]), names a run of stretches carrying clearly more
+than an even share (a layer change, where the return leaves the route, the driver's or receiver's end), and says
+what a 2× slower edge would gain at the worst harmonic (the trapezoid envelope: 6 dB above its corner 1/(π t_r)).
+Test boards: a plain trace 2.5 % per stretch; a one-sided slot in its plane 26 % where the return leaves the route;
+a layer change with its stitching via 8 mm away 23 % there (nothing at 0.8 mm).
+
+**The line.** Each signal path's tile and report give its line (`line` in the JSON, [A134]): length, Z0 (a range
+over its stretches), εeff, the one-way delay, and whether it is long for the edge (t_d > t_r/6: a transmission
+line) with the reflection coefficient at the driver and at the receiver. It is the line the receiver hangs on:
+a series inductor, ferrite or capacitor, or an op-amp, starts a new one; series resistors near the driver count
+at its end, shunt resistors near the receiver as its termination. The 190 mm test line: Z0 135 Ω, t_d 1.09
+ns, Γ −0.69 at a 25 Ω driver and +1 at a 5 pF receiver: it rings until one end is matched.
+
+Simulate shows each signal path's receivers with the driver's real edge: the path's step response ramped over the
+net's `rise_time` and scaled to its swing (`amplitude_v` above `offset_v`), in volts (`transfer.edge_response`,
+[A132]): the overshoot, the 10-90 % rise against the driver's and the settling time, in the view's tile and plot,
+the report and the JSON (`edges`). Op-amps on known supplies are held within them; one whose supply is not known
+leaves the edge linear, marked "unlimited". Over `rules.signal_overshoot_pct` (10 %) the warning `signal_overshoot`
+names the damping it needs [A133]: Z0 − R_driver at the driver on a line long for the edge (t_d > t_r/6) that
+rings at its round trip, else
+the total series resistance that brings the LC's damping to 0.6. On the example `series_path` (1 µH in the path,
+5 pF at the receiver, 58 Ω of driver and series resistance): +80 % (5.9 V on a 3.3 V swing), ringing at 66 MHz,
+settling in 132 ns; the advice ≈ 490 Ω in series in all (R_total·0.6/ζ; about 2·0.6·√(L/C) with the path's own capacitance, the 5 pF and the line's). A `fall_time` other than `rise_time` is judged too (the falling edge mirrored: its overshoot below the low level).
+
 ## Frequency responses: Bode plots, poles and zeros
 
 Simulate gives each signal path, power stage and PDN rail its complex frequency responses, with their poles and
