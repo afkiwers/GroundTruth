@@ -67,3 +67,70 @@ def test_a_limit_below_30_mhz_says_what_the_estimate_is_there():
     assert "0.01 MHz" in note and "rod antenna" in note and "loops' share only" in note
     assert below_30mhz_note(RE102_LIMITS["re102_ground_army"]).startswith("RE102 ground")
     assert below_30mhz_note("B") == ""
+
+
+def test_a_load_steps_json_keeps_its_kind_and_band():
+    """The JSON report's step (transfer._plain_step) keeps what tells a PDN load step from a signal step: its kind,
+    the rail's nominal voltage, the allowed deviation and the label; a signal step without them gains none."""
+    from groundtruth.analysis.transfer import _plain_step
+    t = np.linspace(0.0, 1e-6, 50)
+    st = {"metrics": {"dip": -0.01}, "t": t, "y": -0.01 * (1 - np.exp(-t / 1e-7)), "kind": "load",
+          "v_nom": 3.3, "max_dev": 0.05, "label": "U1"}
+    out = _plain_step(st)
+    assert (out["kind"], out["v_nom"], out["max_dev"], out["label"]) == ("load", 3.3, 0.05, "U1")
+    plain = _plain_step({"metrics": {}, "t": t, "y": np.ones_like(t)})
+    assert not {"kind", "v_nom", "max_dev", "label"} & set(plain)
+
+
+def test_the_low_band_note_goes_with_harmonics_judged_below_30_mhz():
+    """[A131] low_band_note: the note for a route or stage whose rows below 30 MHz are judged against the limit;
+    none when its harmonics all lie above 30 MHz, or the rows below have no limit (CISPR 32)."""
+    from groundtruth.emi.radiation import low_band_note
+    lim = RE102_LIMITS["re102_ground_army"]
+    low = [{"f": 20e6, "limit_dbuv": 24.0}, {"f": 60e6, "limit_dbuv": 24.0}]
+    high = [{"f": 40e6, "limit_dbuv": 24.0}]
+    assert low_band_note(low, lim).startswith("RE102 ground")
+    assert low_band_note(high, lim) == ""
+    assert low_band_note([{"f": 20e6, "limit_dbuv": None}], "B") == ""
+
+
+def test_the_spectrum_draws_the_limit_from_the_standard_not_through_the_harmonics():
+    """A route's limit line comes from emi.radiation.limits on a fine grid: CISPR 32 class B steps from 30 to 37
+    dBµV/m at 230 MHz (between harmonics at 220 and 260 MHz, not a ramp), RE102-4 keeps its 20 dB/decade slope
+    above 100 MHz; the legend says "limit" and the plot names the limit."""
+    from types import SimpleNamespace
+    from matplotlib.figure import Figure
+    from groundtruth.report.plots import draw_spectrum
+    rows = [{"f": f, "e_dbuv": 10.0, "limit_dbuv": 0.0} for f in (60e6, 220e6, 260e6, 900e6)]
+
+    def line(spec, name):
+        """The limit line drawn for `spec`: (f MHz, dB) and the texts on the axes."""
+        rr = SimpleNamespace(kind="route", emissions=rows, net="N", limit_spec=spec, limit_name=name, band={})
+        fig = Figure(figsize=(7.6, 2.15))
+        draw_spectrum(fig, rr)
+        ax = fig.axes[0]
+        lim = next(l for l in ax.get_lines() if l.get_label() == "limit")
+        return np.asarray(lim.get_xdata()), np.asarray(lim.get_ydata()), [t.get_text() for t in ax.texts]
+    f, v, texts = line("B", "CISPR 32 class B")
+    assert np.interp(229.0, f, v) == pytest.approx(30.0) and np.interp(231.0, f, v) == pytest.approx(37.0)
+    assert "CISPR 32 class B" in texts
+    f, v, _ = line(RE102_LIMITS["re102_ground_army"], "RE102")
+    assert np.interp(80.0, f, v) == pytest.approx(24.0, abs=0.01)
+    assert np.interp(1000.0, f, v) == pytest.approx(44.0, abs=0.3)      # 24 + 20 dB over the decade to 1 GHz
+
+
+def test_the_limit_line_moves_with_a_distance_the_user_sets():
+    """At analysis.distance_m = 3 m the rows' CISPR 32 class B limit is 30 + 20 log10(10/3) = 40.46 dBµV/m below
+    1 GHz and stays 50 above (3 m is the standard's there): the line drawn moves the same way."""
+    from types import SimpleNamespace
+    from matplotlib.figure import Figure
+    from groundtruth.report.plots import draw_spectrum
+    rows = [{"f": f, "e_dbuv": 10.0, "limit_dbuv": v, "distance_m": 3.0}
+            for f, v in ((60e6, 40.46), (500e6, 47.46), (1.5e9, 50.0))]
+    rr = SimpleNamespace(kind="route", emissions=rows, net="N", limit_spec="B", limit_name="CISPR 32 class B", band={})
+    fig = Figure(figsize=(7.6, 2.15))
+    draw_spectrum(fig, rr)
+    lim = next(l for l in fig.axes[0].get_lines() if l.get_label() == "limit")
+    f, v = np.asarray(lim.get_xdata()), np.asarray(lim.get_ydata())
+    assert np.interp(60.0, f, v) == pytest.approx(40.46, abs=0.01)
+    assert np.interp(1500.0, f, v) == pytest.approx(50.0, abs=0.01)

@@ -363,9 +363,9 @@ class PreferencesDialog(wx.Dialog):
             "every model gets this many times the nodes, its cells 1/√ of that in size (the sizes in brackets are "
             "the coarsest model's of the last Simulate of this board, shown once one has run; smaller model regions "
             "get finer cells). Memory and time grow about as "
-            "much as the nodes: 2× to 4× on a laptop, 8× and up on a machine with lots of memory. A solve that runs "
-            "out of memory is retried alone, then reported. Sharper map goes one step finer than what was "
-            "simulated. Applies from the next Simulate.")
+            "much as the nodes: 2× to 4× on a laptop, 8× and up on a machine with lots of memory; short of memory, "
+            "Simulate works around it and finishes. A supply rail's PDN model is built at 2 at least. Sharper map "
+            "gives what was simulated 4× the nodes. Applies from the next Simulate.")
         self.threads = wx.Choice(self, choices=list(THREADS))
         self.threads.SetStringSelection(p["threads"])
         row(sim, "Solver threads", self.threads,
@@ -400,7 +400,7 @@ class PreferencesDialog(wx.Dialog):
         row(sim, "Plane screening", screening_holder,
             "a plane with other planes on both sides (ground / power / ground) as two face sheets, so it screens one "
             "side from the other at high frequency: right where one sheet per layer reads 7-27 % off, but a "
-            "board-wide solve on a multi-layer board takes about 3.5 times as long. Off: the one sheet per layer "
+            "board-wide solve on a multi-layer board takes about 1.1 times as long. Off: the one sheet per layer "
             "(fast). From the settings file: its analysis.plane_screening (off when not set); the command line's "
             "--plane-screening replaces it too. Press (i) for the help.")
         # "Use all cores": opt-in, with an info button on what it costs (the user: "make it an opt-in 'use all

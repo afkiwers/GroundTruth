@@ -896,7 +896,14 @@ and P- findings below). The items it left open were closed on 2026-11-29 ("Open 
     harmonic within 0.3 dB (tests/test_audit12_open.py).
   - RE102 below 30 MHz (a rod antenna's vertical field): the loop's field formula is right there (the near-field
     term, checked against the exact dipole), but the rod's reading in a real setup is mostly from electric sources
-    the model leaves out; documented [A131], and a run note says so whenever the limit reaches below 30 MHz.
+    the model leaves out; documented [A131], and a route's or power stage's notes say so whenever one of its
+    harmonics below 30 MHz is judged (first written as a note on the whole run, which no view showed: found on
+    screen and moved; the Results summary line cuts it at the window's edge, so its tooltip holds every note
+    whole), and the help and settings guide say it too. The spectrum's legend said "CISPR 32 limit" whatever the
+    limit, and drew it as steps through the harmonics' values: the line is now drawn from the limit itself on a
+    fine grid (CISPR's bands step at their edges, an RE102 curve keeps its slope) and the limit is named in the
+    plot. The bandwidth change also changes the shown readings below 30 MHz of a CISPR 32 run (9 kHz there
+    instead of 120 kHz); its judged margins start at 30 MHz and are unchanged.
   - MIL-STD-461's CE101 / RE102 figure values, re-read from MIL-STD-461G (11 December 2015), its figures' vector
     paths where the PDF has them (CE101-1, CE101-4, CE102-1, RE102-2, RE102-4) and the scanned ones by eye (RE102-1,
     RE102-3; ±0.5 dB, ±5 % on a knee): every built-in breakpoint and Table II's bandwidths match, the submarine
@@ -905,7 +912,22 @@ and P- findings below). The items it left open were closed on 2026-11-29 ("Open 
     guide: AC-powered ship equipment's CE101-2 / -3 (`ships` is the DC curve). Not confirmed (no copy of 461H was
     available): 461H's CE101-1 continued to 66 dBµA at 20 kHz (461G's slope continued gives 66.2), the "lesser of"
     relaxation and the space curve's label.
-  - The help's menus, Results panels, Server section and the guides in full: HELP_REVIEW
+  - The help's menus, Results panels, Server section and the guides in full: two reviews (one per half, each with
+    a Simulate on the reference board's copy). Fixed in the help: Simulate runs the ticked rows (it said every row);
+    the Power integrity view's plots in their real order and its tiles named; every Results view kind listed; the
+    Bode view's step plot; what is greyed on a curve view; the drop-down entries' names; a Compute server row in the
+    Preferences table; the temperature view's parts bar chart; History's Load its configuration and its Resolution /
+    What-if columns; the Fixes buttons; the static contents list. In the guides: the checks table (22 checks were
+    missing, among them `dc_unsolved`, named nowhere); plane screening's cost (1.1x since [A94], not 3.5x); the
+    estimated load step where a text still said "no target"; dangling cross-references made links; the CLI's
+    `--sparse`, `--config`, `--nets` (DC loads, rails), `bode` and `serve` exit codes and the step PNG; the keys
+    `analysis.sparse`, `analysis.max_frequency`, `rds_on_tc` and a bridge leg's `ground_return` / `shunt`; a broken
+    table and two PDN fields under the wrong tab in the part fields; an outdated interleaving line and
+    Preferences list in the status; the plugin's per-computer check ticks and ESD distance, which a CLI run on the
+    same file does not have. By the way: the JSON report's step data left out its kind, band and label
+    (`transfer._plain_step`), so a reader of the JSON could not tell a load step from a signal step; no view was
+    affected (the plugin, History and the compute server pass the result objects, not the JSON); now kept, with a
+    test.
 
 ## Remaining risks and unverified items
 - SP-19: above 1 GHz a board-wide resonance's worst margin moves about ±2 dB between the 4x, 8x and 16x grids on

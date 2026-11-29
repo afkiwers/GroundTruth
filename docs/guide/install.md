@@ -77,7 +77,7 @@ them everything runs as before, and with them the results are the same to the so
 | Not for | a Mac (Apple Accelerate is built in) or an ARM PC | a Mac or Intel graphics |
 
 The CLI's environment: `python tools/install_sparse.py --python PATH` (or `pip install "groundtruth-pcb[sparse]"`).
-A compute server gets the NVIDIA GPU build from its installer (`install_server.cmd install --cuda cu126`, `cu128` for RTX 50 cards), Intel MKL and the AMD Radeon builds from the plugin's Server administration › Options…, and on a Mac `install_server.command` builds the Apple Accelerate helper: on a Mac, `install_server.command` builds the Apple Accelerate
+A compute server gets the NVIDIA GPU build from its installer (`install_server.cmd install --cuda cu126`, `cu128` for RTX 50 cards), Intel MKL and the AMD Radeon builds from the plugin's Server administration › Options…, and on a Mac `install_server.command` builds the Apple Accelerate
 helper with Xcode's command line tools (`xcode-select --install` if it says they are missing).
 
 ## GPU acceleration (optional)

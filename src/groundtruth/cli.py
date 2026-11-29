@@ -754,7 +754,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--plane-screening", choices=("on", "off"),
                         help="a plane between two others as two face sheets, so it screens one side from the other "
                              "at high frequency: right where the one sheet per layer is 7-27 %% off, but a board-wide "
-                             "solve on a multi-layer board takes about 3.5x as long (default: "
+                             "solve on a multi-layer board takes about 1.1x as long (default: "
                              "analysis.plane_screening in the settings, off)")
         sp.add_argument("--resolution", type=float, choices=(1, 2, 4, 8, 16, 20, 25), metavar="N",
                         help="every model gets N times the nodes (cells 1/sqrt(N) in size): 1 (default), 2, 4, 8, "
@@ -847,7 +847,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                                 "sweep_to, else the top of its band)")
     sp.add_argument("--points", type=int, help="log-spaced frequencies (default: each net's sweep_points, else 300)")
     sp.add_argument("--json", action="store_true", help="write groundtruth-bode.json into --out-dir")
-    sp.add_argument("--plots", action="store_true", help="write a Bode and a pole-zero PNG per path into --out-dir")
+    sp.add_argument("--plots", action="store_true",
+                    help="write a Bode and a pole-zero PNG per path (and a step PNG where the path has a step) "
+                         "into --out-dir")
     sp.add_argument("--out-dir", default=".", help="directory for --json and --plots (default: .)")
     sp.set_defaults(func=cmd_bode)
 

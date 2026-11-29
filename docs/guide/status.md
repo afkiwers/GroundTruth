@@ -22,7 +22,7 @@ What is done and what is planned. Back to the [README](../../README.md).
   - spread-spectrum fields in the Converters tab.
 - **Done (compute server):** analyses handed to one or more servers on the local network, a cluster that splits a Simulate by item and by each machine's memory and speed, a Windows service and a macOS launchd daemon, signed remote updates from the plugin.
 - **Done (the plugin):**
-  - **Preferences…** (per computer): Simulate's resolution (1–25× the nodes, also `--resolution`), solver threads, GPU, thermal quality, via markers, part outlines, the report's author and company, the theme; the working toggles remember their state;
+  - **Preferences…** (per computer): Simulate's resolution (1–25× the nodes, also `--resolution`), solver threads, all cores, GPU, sparse solver, plane screening, thermal quality, electro-thermal coupling, capacity limit, compute server, Run checks (a tick per check, solder mask, ESD search distance), via markers, part outlines, the report's author and company, the theme; the working toggles remember their state;
   - Results tab: hover readout over issue circles and via/part markers, part outlines, every via and part with at least 1 % of the current marked, Sharper map, wheel zoom, cross-section along the route, plane displacement tile, 3D view in the browser;
   - **Export report…** (and `--format html`): one self-contained HTML report;
   - the simulation history: every Simulate kept with its board copy, settings, results and report; the History tab and `groundtruth history` compare runs;
@@ -67,7 +67,6 @@ What is done and what is planned. Back to the [README](../../README.md).
 - **Not done yet:**
   - modelling an input filter as a what-if edit (needs a series part on the input path; until then, draw the filter into the design; the fix advisor's proposed filter is shown as frequency responses);
   - common-mode currents on cables;
-  - the combined emission of interleaved stages (SW1 and SW2 of one controller are analysed separately);
   - H-bridges (two legs) as motor bridges;
   - stacked boards beyond the experimental two-board `stack:` (on hold: a stack of several boards with a leg on each needs a merge of N boards);
   - part bodies, heatsinks, an enclosure and mounting in the thermal model; part outlines in live KiCad mode (boxes around the pads until then).

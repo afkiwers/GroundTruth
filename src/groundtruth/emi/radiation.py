@@ -115,6 +115,14 @@ def below_30mhz_note(cls) -> str:
             "the margin below 30 MHz as the loops' share only, not as the unit's")
 
 
+def low_band_note(rows: list[dict], cls) -> str:
+    """below_30mhz_note for one route's or stage's emission rows (emission_table) when one of them below 30 MHz is
+    judged against the limit; "" otherwise (a limit reaching that low but harmonics all above it)."""
+    if any(r["f"] < 30e6 and r.get("limit_dbuv") is not None for r in rows):
+        return below_30mhz_note(cls)
+    return ""
+
+
 def describe_limit(cls) -> str:
     """A limit in words, for messages and reports ("CISPR 32 class B", or a user limit's name)."""
     return cls.name if isinstance(cls, RadiatedLimit) else f"CISPR 32 class {cls}"

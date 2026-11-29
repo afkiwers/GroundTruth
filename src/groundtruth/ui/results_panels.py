@@ -1146,6 +1146,25 @@ class ResultsPanel(wx.Panel):
             text = f"OUT OF DATE ({self.stale} since this Simulate: Simulate again)   ·   " + text
         return text
 
+    def _set_summary(self, text: str):
+        """The summary line under the tiles: set as text (an "&" in a note, "Navy mobile & Army", is shown, not
+        taken as a mnemonic), and whole in its tooltip, one note per line, since the line is cut at the window's
+        edge (a long note, such as the radiated estimate's below 30 MHz, would not be readable otherwise)."""
+        import textwrap
+        self.metrics.SetLabelText(text)
+        # one line per part: the line's leading parts (the stale warning, the view's description) and then each of
+        # the view's notes as given (not split at its own semicolons)
+        rr = self.current()
+        notes = [n for n in (getattr(rr, "notes", None) or []) if n] if rr is not None else []
+        joined = "; ".join(notes)
+        head = text[:-len(joined)] if notes and text.endswith(joined) else text
+        parts = [p for p in head.split("   ·   ") if p.strip()] + (notes if head != text else [])
+        tip = "\n".join(textwrap.fill(p.strip(), 110) for p in parts)
+        if tip:
+            self.metrics.SetToolTip(tip)
+        else:
+            self.metrics.UnsetToolTip()
+
     def set_stale(self, why: str):
         """Mark the views as out of date (why: "the board changed", ...) or current (""): the summary line says
         so at once, without drawing the maps again."""
@@ -1154,7 +1173,7 @@ class ResultsPanel(wx.Panel):
         self.stale = why
         rr = self.current()
         if rr is not None:
-            self.metrics.SetLabel(self._summary(rr))
+            self._set_summary(self._summary(rr))
 
     def replace_view(self, k: int, view):
         """Put a recomputed view (a sharper map) in place of view k, and show it if it is the one selected."""
@@ -1252,8 +1271,8 @@ class ResultsPanel(wx.Panel):
         if not maps_only:
             self._show_tiles(rr)
             text = self._summary(rr)
-            if text != self.metrics.GetLabel():
-                self.metrics.SetLabel(text)
+            if text != self.metrics.GetLabelText():
+                self._set_summary(text)
             self._tf_view = rr if rr.kind == "bode" else None
             if self.copy_tf.IsShown() != (self._tf_view is not None):
                 self.copy_tf.Show(self._tf_view is not None)
@@ -1409,7 +1428,7 @@ class ResultsPanel(wx.Panel):
         if self:
             self._shown = self._asked
             self._hide_veils()
-            self.metrics.SetLabel(f"could not draw this view: {e}")
+            self._set_summary(f"could not draw this view: {e}")
 
     def _blank_canvases(self):
         """Before the cross-section appears or goes: the canvases may change size, and matplotlib's resize handler

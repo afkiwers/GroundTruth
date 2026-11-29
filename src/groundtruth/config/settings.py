@@ -295,7 +295,7 @@ class PdnSpec:
     ground: str = ""                    # default: the first reference net
     voltage: Optional[float] = None     # V; default from the rail's name (+3V3: 3.3)
     ripple: float = 0.05                # the allowed ripple, a fraction of the voltage
-    i_step: Optional[float] = None      # A, the load step the rail must carry; without it no target (curves only)
+    i_step: Optional[float] = None      # A, the load step the rail must carry; without it estimated (pdn.estimate_i_step)
     source: str = ""                    # the part feeding the rail (a regulator, a connector); "" = found; none
     vrm_r: float = 5e-3                 # Ω, the source's output resistance (a regulator's, flat in its bandwidth)
     vrm_l: float = 20e-9                # H, its output inductance (above the regulator's loop bandwidth)
@@ -461,7 +461,7 @@ class AnalysisSettings:
     plane_screening: bool = False         # a plane between two others as two face sheets, so it screens one side from
                                           # the other at high frequency (peec.PlaneStack._faces [A92]): right to
                                           # 0.1-0.7 % where the one sheet per layer is 7-27 % off, and a board-wide
-                                          # solve on a multi-layer board takes about 3.5x as long (off: the default);
+                                          # solve on a multi-layer board takes about 1.1x as long [A94] (off: the default);
                                           # Preferences "Plane screening" and --plane-screening replace it per run
     cavity_max_nodes: int = 40_000        # grid budget of the board-wide plane-capacitance model
     max_solves: int = 10                  # harmonics solved per route (initial + adaptive refinement)

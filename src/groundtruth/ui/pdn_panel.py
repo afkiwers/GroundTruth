@@ -29,7 +29,8 @@ FIELD_TIPS = {
     "Voltage (V)": "The rail's voltage; empty: from its name (+3V3: 3.3 V, VDD_1V8: 1.8 V).",
     "Ripple (%)": "The voltage ripple allowed, in % of the voltage (default 5 %).",
     "Load step (A)": "The current step the ICs draw (e.g. 0.3). With it the target impedance is voltage x ripple / "
-                     "step; empty: the curves without a target.",
+                     "step; empty: estimated from the ICs' Supply Current fields, else their pin counts (marked est.; its "
+                     "findings warnings at most).",
     "Source": "What feeds the rail: found by itself (a power stage of the Converters tab whose output it is, in closed "
               "loop; else a regulator's power_out pin on it, else a connector), none, a stage (stage:NAME), or a "
               "part with a pad on the rail.",
@@ -54,7 +55,7 @@ BUTTON_TIPS = {
     "Power tree…": "A flow chart of the board's power: sources, links, converters and regulators, rails, their "
                        "loads and capacitors (Fit, Refresh, Copy, Save image in its window).",
     "Find rails": "add every rail ICs draw supply from and every power stage's output that is not listed yet (its "
-                  "source found by itself: the stage in closed loop); then set each one's load step for a target",
+                  "source found by itself: the stage in closed loop); then set each one's load step (else it is estimated)",
     "Add": "add the form's rail to the list (and the settings file)",
     "Update selected": "replace the selected rail with the form's values",
     "Remove selected": "remove the selected rails (Delete does the same)",
@@ -117,7 +118,7 @@ class PdnPanel(SelectableRows, wx.Panel):
         for key, hint in (("rise", "ideal step"), ("i_from", "none"), ("cable_r", "none"), ("cable_l", "none"),
                           ("c_load", "none"), ("esr_load", "0"), ("r_load", "none (the step)"), ("l_load", "none")):
             self.ls[key].SetHint(hint)
-        for ctrl, hint in ((self.voltage, "from the name"), (self.ripple, "5"), (self.step, "e.g. 0.3 (for a target)"),
+        for ctrl, hint in ((self.voltage, "from the name"), (self.ripple, "5"), (self.step, "e.g. 0.3 (empty: estimated)"),
                            (self.vrm_r, "5m"), (self.vrm_l, "20n"), (self.parts, "every IC on the rail"),
                            (self.ports, "none (e.g. J2.2/J2.1)"), (self.check_to, "100M")):
             ctrl.SetHint(hint)

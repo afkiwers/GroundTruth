@@ -14,6 +14,7 @@ next one).</p>
 <li><a href="#workflow">The usual workflow</a></li>
 <li><a href="#together">What Simulate does with nets, converters and bridges</a></li>
 <li><a href="#checks">Run checks and Simulate</a></li>
+<li><a href="#configs">Configurations, Back to last settings, Undo</a></li>
 <li>The tabs (the coloured ones are what you set up before a run, those after the gap the parts and the results;
   Ctrl+PgUp / Ctrl+PgDn move between them). A coloured tab's number is how many of its rows the next Run checks
   or Simulate takes: the ticked ones. A tab drawn hollow, with a dashed outline and a grey 0, takes none (nothing
@@ -24,7 +25,8 @@ next one).</p>
   <a href="#history">History</a> · <a href="#server">Server jobs</a> (only while Preferences name a
   compute server)</li>
 <li><a href="#safety">Voltage-aware safety checks</a></li>
-<li><a href="#fields">Part parameters from the schematic (HTTP lib fields)</a></li>
+<li><a href="#fields">Part parameters from the schematic (HTTP lib fields)</a> · <a href="#cbias">Cbias:
+  capacitance at DC bias</a></li>
 <li><a href="#conducted">Conducted-emission limits: standards and classes</a></li>
 <li><a href="#efficiency">Efficiency over load current</a></li>
 <li><a href="#fbripple">Ripple at a controller's FB pin</a></li>
@@ -39,11 +41,13 @@ next one).</p>
 <li><a href="#labels">Detection labels (GT field)</a> · <a href="#siglabels">Labelling a signal path</a> ·
   <a href="#pins">Through-hole pins</a></li>
 <li><a href="#settings">The settings file</a></li>
-<li><a href="#speed">Speed, memory and the GPU</a></li>
+<li><a href="#speed">Speed, memory and the GPU</a> · <a href="#screening">Plane screening</a> ·
+  <a href="#allcores">Use all cores</a></li>
 <li><a href="#server">Compute server: set up and run</a></li>
 <li><a href="#methods">How the simulation works (the algorithms)</a></li>
 <li><a href="#limits">What the numbers mean, and their limits</a></li>
 <li><a href="#references">References and assumptions</a></li>
+<li><a href="#licenses">Third-party software and licences</a></li>
 </ul>
 
 <hr><a name="workflow"></a><h3>The usual workflow</h3>
@@ -62,7 +66,8 @@ next one).</p>
   Undo step.</li>
 <li><b>Look and fix:</b> click an issue to see it in KiCad, look at the current maps, let <b>Suggest fixes</b>
   (Fixes tab) propose vias and capacitors, try them as what-if edits, place the vias.</li>
-<li><b>Thermal</b> and <b>Current capacity</b> for power stages and bridges, after Simulate.</li>
+<li><b>Thermal</b> and <b>Current capacity</b> for power stages, bridges and DC loads, after Simulate (Results
+  tab, Further analysis ▾).</li>
 </ol>
 <p>Every edit on the tabs is saved to the settings file at once, and <b>Undo</b> (Ctrl+Z) takes it back. What is
 set up can be kept as a <b>configuration</b> and loaded again later to run the same simulation (see
@@ -78,8 +83,8 @@ and <b>Export report…</b> (below); <b>with what-if edits</b>; <b>Cancel</b> st
 While a job runs the buttons are greyed. While the board is read (at start, after Reload or Refill, and while new
 boards' nets are detected) every button but Preferences, Help and Cancel is greyed, and hovering over one says
 "Please wait for the board to be loaded". A button whose action needs an earlier run is greyed until there is one,
-and hovering says which: the Results tab's actions (Draw contours, Draw arrows, Draw hot loop, Open 3D view,
-Sharper map, Thermal, Current capacity) "Please run the simulation first", <b>Export report…</b> and
+and hovering says which: the Results tab's actions (Draw on board ▾ › Contours, Arrows and Hot loop, Open 3D view, and Further
+analysis ▾ › Sharper map, Thermal and Current capacity) "Please run the simulation first", <b>Export report…</b> and
 the Issues tab's Draw markers the checks or the simulation, the Fixes tab's Draw / Place / Add ticked Suggest fixes.
 Hover over <b>Export report…</b>, <b>with what-if edits</b>, <b>Preferences…</b> or <b>Help</b> for
 what it does.</p>
@@ -123,10 +128,11 @@ board, detection, drawing and Sharper map cannot be cancelled. A settings file t
 there too ("could not save the settings").</p>
 
 <hr><a name="together"></a><h3>What Simulate does with nets, converters and bridges</h3>
-<p><b>Everything listed is simulated, every time.</b> Simulate runs every net on the Signal paths tab, every converter
-on the Converters tab and every motor bridge on the Bridges tab, in one job. To leave something out, remove its
-row (the detection can find it again later) or keep a second settings file. The command line
-(<code>groundtruth simulate --nets NAME</code>) can run some of them.</p>
+<p><b>Every ticked row is simulated, every time.</b> Simulate runs every ticked net on the Signal paths tab, every
+ticked converter on the Converters tab and every ticked motor bridge on the Bridges tab (and the ticked DC loads,
+Power integrity rails and Signal integrity pairs), in one job. To leave something out, untick its row: it keeps
+what you entered (<a href="#nets">the tick box</a>); a <a href="#configs">configuration</a> keeps a set of ticks
+to come back to. The command line (<code>groundtruth simulate --nets NAME</code>) can run some of them.</p>
 
 <p><b>They share the board, not the physics.</b> All of them use one model of the board's copper, read once,
 and their solves run in parallel. Each one is still solved as if it were alone:</p>
@@ -160,7 +166,8 @@ not the noise a converter or a bridge puts on it. That interaction has its own a
 <p><b>Where the results come together:</b></p>
 <ul>
 <li><b>Issues</b> lists every problem of every net, converter and bridge, sorted by severity.</li>
-<li><b>Results</b> has a view per net route, converter, DC path, bridge, bridge leg, RMS map and sweep.</li>
+<li><b>Results</b> has a view per net route, converter (its hot loop, DC paths, efficiency, FB ripple, sweep and
+  Bode views), bridge, bridge leg, RMS map, DC load, Power integrity rail (and its DC run) and sweep.</li>
 <li><b>Thermal</b> and <b>Current capacity</b> add the heat of every converter and every bridge on the board:
   they share the copper.</li>
 <li><b>Suggest fixes</b> works through all the issues and proposes fixes per net, converter or bridge leg; a fix
@@ -760,7 +767,7 @@ map is drawn at one frequency. 100 MHz is chosen because:</p>
   about 1/(π·t<sub>r</sub>), then it falls at 40 dB per decade (16 MHz for 20 ns, 64 MHz for 5 ns). The loop's
   inductance rings with the switches' C<sub>oss</sub>, typically at 30-300 MHz: the overshoot on the phase node
   and a peak in the spectrum;</li>
-<li><b>the limits go there</b>: conducted emission to 30 MHz (CISPR 25: 108 MHz), radiated from 30 MHz;</li>
+<li><b>the limits go there</b>: conducted emission to 30 MHz (CISPR 25: 108 MHz), radiated from 30 MHz (from 2 MHz or 10 kHz under an RE102 limit);</li>
 <li><b>the loop inductance is measured there</b>: every capacitor in the loop is far above its self-resonance, so
   the loop's impedance is nearly pure inductance (fitted with a second solve at 30 MHz). That L sets the overshoot
   (L·di/dt), the ringing and the radiated estimate;</li>
@@ -855,9 +862,9 @@ V &middot; ripple / I_step, whatever the frequency of the IC's current step.</p>
 <li>the <b>step over time</b>: with a load step (and the voltage) each port's voltage when its IC's current steps by
   Load step (A), from its solved impedance (a rational fit), the current the board sees passing the IC's package
   and die above <i>check_to</i> (as the target assumes): first the copper's inductance (L·ΔI over the edge), then the
-  decaps' and the source's dip; the issue <b>pdn_step</b> when that dip (after the spike, which the impedance target judges) moves by more than the ripple.  The tile <b>load step</b> shows the largest dip after the spike (the figure pdn_step judges) against the allowed ripple, with the spike beside it; the plot under the impedance curves draws each IC's ΔV in mV on a log time axis, the allowed band dashed, the spike's first nanoseconds shaded grey (the step is fitted on the impedance up to three times the check frequency; an IC whose fitted step would first move against the load step gets a note, no figures); the reports' IC table has the dip.</li>
+  decaps' and the source's dip; the issue <b>pdn_step</b> when that dip (after the spike, which the impedance target judges) moves by more than the ripple.  The tile <b>load step</b> shows the largest move after the spike, with its sign (the dip, or the overshoot when that is larger: the figure pdn_step judges), against the allowed ripple, with the spike beside it; the last plot of the rail's view draws each IC's ΔV in mV on a log time axis, the allowed band dashed, the spike's first nanoseconds shaded grey (the step is fitted on the impedance up to three times the check frequency; an IC whose fitted step would first move against the load step gets a note, no figures); the reports' IC table has the dip.</li>
 <li>Peaks explained: each IC's peaks below check_to and its worst point say why: the anti-resonance of the part holding the rail below the peak (inductive above its own resonance) with the one above it (capacitive), Q from the curve's fitted pole (the mounting's inductance in it) and Z0 = |Z_peak| / Q, or at the worst point the inductance above the decaps or too little capacitance; for a point over the target or within 3 dB of it, fixes are tried by a rank-one update of the solved network (no new model): a capacitor resonating at the peak, a damping capacitor (ESR about Z0), one more of the part there, each beside the decap where it helps most and judged by the highest |Z| within a decade of the point (a fix often moves a peak rather than lowering it: kept only when that highest |Z| falls by 1 dB or more and nothing judged rises, and no point further away goes over the target; the text says whether it meets the target; not for a soft bump of Q below 1, the peak's Q read from the curve's fitted pole; where no fix is tried or none helps, the reason is given, and at the inductive rise the advice is the layout's: decaps closer to the pins, more and shorter vias, planes closer). The <b>pdn_impedance</b> issue names the cause and the best fix, the plot labels the parts ringing at each peak near the target, the report has a table. Each decap also gets its "without it" figure: the largest rise of |Z| at one of the peaks or worst points when it is taken out, exact there and a lower bound on the harm (taking a decap out moves the peaks it takes part in, which this does not judge: it never says removing one helps); shown in the decap plot's legend and the report. A port whose curve turns non-physical (the fine model's correction larger than the board-wide model's inductance) is said so and not judged.</li>
-<li>Which decaps work: from the solve's own branch currents, each part's share of each IC's current against frequency (the plot under the curves, for the worst IC); per decap its largest share below check_to and at which IC, its useful band (where it carries at least 10 %), its own resonance 1/(2π√(ESL·C)) with C at its DC bias, and "does little" when it never carries 5 % (the info <b>decap_ineffective</b>: too far from every IC, or resonating where other parts already hold the rail); frequencies where the decaps ring (their currents add to more than 1.5 times the IC's, an anti-resonance) are shaded and not judged, and a decap beside an IC left out of the model is not flagged; the tile counts the decaps that work.</li>
+<li>Which decaps work: from the solve's own branch currents, each part's share of each IC's current against frequency (the plot under the curves, above the step plot, for the worst IC); per decap its largest share below check_to and at which IC, its useful band (where it carries at least 10 %), its own resonance 1/(2π√(ESL·C)) with C at its DC bias, and "does little" when it never carries 5 % (the info <b>decap_ineffective</b>: too far from every IC, or resonating where other parts already hold the rail); frequencies where the decaps ring (their currents add to more than 1.5 times the IC's, an anti-resonance) are shaded and not judged, and a decap beside an IC left out of the model is not flagged; the tile counts the decaps that work.</li>
 <li>the DC voltage at each IC: the rail's own DC run from its source pin to every IC's supply pins, each IC drawing its maximum current (its Supply Current field, else the pin-count estimate) and returning through its ground pins, on the whole-board DC model; each IC's worst supply pin's voltage is the rail's voltage less the supply and return drop, against its Supply Voltage Min field, else the rail's voltage less its ripple; the issue <b>pdn_dc_voltage</b> below it. The run is also its own Results view, "&lt;rail&gt; (PDN DC)": its current density map, busiest vias and copper loss. An LDO (or other regulator) fed from the rail draws its output rail's ICs' maximum current (one level). The run uses the ICs' maximum, often estimated currents: it heats nothing in Thermal or Current capacity and is not in the combined DC view. ICs left out of the impedance ports are still loaded and checked.</li>
 </ul>
 <p>The model is the whole board at the board-wide resolution (Preferences), and each IC's (or connector port's) loop
@@ -880,8 +887,13 @@ another), each rail with its voltage, and under each rail its loads (the ICs dra
 and capacitors grouped by value; <b>Fit</b> (the whole tree in the window, or full size), <b>Refresh</b> (the board and
 settings again), <b>Copy</b> and <b>Save image…</b> (PNG or SVG). It is read from the board and the settings, no
 Simulate needed (after one, the stages' efficiency at their load is in their boxes). After
-Simulate, each rail is a view on the <b>Results</b> tab: the curves with the target, and under them what holds the
-rail at each IC across frequency. In the settings file:</p>
+Simulate, each rail is a view "&lt;rail&gt;  PDN" on the <b>Results</b> tab: |Z| and its phase at each IC with the
+target (▼ each IC's highest peak; the parts ringing at a peak within 6 dB of the target written above it), below it
+the parts' shares of the worst IC's current, and last the load step at each IC (without a load step: which part
+holds the rail at each IC across frequency). Its tiles: <b>target</b> (ESTIMATED when the load step is),
+<b>worst margin</b> (the IC and frequency; hover for the cause and the best fix), <b>lowest DC</b> (an IC's supply
+pin at its maximum current), <b>load step</b>, <b>decaps</b> (how many of them work), <b>highest peak</b> below
+check_to (and the pair ringing there) and <b>source</b>. In the settings file:</p>
 <pre>pdn:
   - {rail: +3V3, i_step: 300mA}
   - {rail: VDD_CORE, voltage: 1.2V, ripple: 3%, i_step: 2A, source: U7, vrm_r: 2mΩ, vrm_l: 10nH}
@@ -1326,8 +1338,12 @@ Preferences (<b>Vias shown</b>).</p>
 more than a quarter of a second to draw (a big board, a resized window) shows a <b>Drawing…</b> card with a moving
 bar in the middle of each plot that waits; it goes when the picture arrives.</p>
 <ul>
-<li><b>View</b> lists a signal route as its net and driver → receiver, a converter's DC path as "DC" and the
-  path's name, a bridge's RMS map as "RMS currents", and the bridge, sweep (a bridge's, a power stage's <a href="#convsweep">operating-point sweep</a>) and thermal views by name.
+<li><b>View</b> lists every view of the last run: a signal route as its net and driver → receiver; a power
+  stage's hot loop ("hot loop Q1→Q2 (EMI)"), each of its DC paths as "DC" and the path's name, its efficiency, FB
+  ripple, <a href="#convsweep">operating-point sweep</a> and Bode views; "all power stages  DC currents together";
+  a bridge, its legs, its RMS map as "RMS currents" and its sweep; a DC load; a Power integrity rail
+  ("+3V3  PDN") and its DC run ("+3V3 (PDN DC)"); a path's Bode view ("…  Bode / poles and zeros"); and the
+  thermal and current-capacity views by name.
   <b>Layer</b>: <i>main layers</i> (the four carrying most of the current, at least 2 % each), <i>all layers</i>
   (every copper layer of the board, top to bottom, also those carrying almost nothing; smaller maps), or one copper
   layer with its share of the current in %, busiest first (the drawing buttons use the busiest layer for <i>main
@@ -1344,8 +1360,10 @@ bar in the middle of each plot that waits; it goes when the picture arrives.</p>
 <li><b>Bode / poles and zeros</b> views (one per signal path, power stage and PDN rail, after the maps; a
   signal path's also from the Signal paths tab's <b>Bode</b>, without a Simulate): the
   frequency response's magnitude and phase on top (× poles and ○ zeros marked at their frequencies, in the colour of
-  the curve they belong to; the legend above the plot names the curves and the two markers), the poles and
-  zeros in the s-plane below (in Hz, on symmetric log axes; the dominant ones labelled with their frequency and Q).
+  the curve they belong to; the legend above the plot names the curves and the two markers), below it the step
+  response where the view has one (the receiver's answer to a step at the driver, its final value dashed with the
+  ±2 % band, the settling time dotted; in volts, each op-amp held within its supply where the supplies are known),
+  and last the poles and zeros in the s-plane (in Hz, on symmetric log axes; the dominant ones labelled with their frequency and Q).
   Hover over a × or ○ in either plot: its tooltip (and the line beside the zoom buttons) says whose pole or zero it
   is, its frequency and, for a complex pair, its Q and damping ratio ζ = 1/(2Q); one in the right half-plane is
   said so.
@@ -1371,7 +1389,9 @@ bar in the middle of each plot that waits; it goes when the picture arrives.</p>
   value under the mouse. The toolbar is matplotlib's: zoom, pan, save the picture; its <b>Home</b> also undoes a
   wheel zoom.</li>
 <li><b>Log scale</b> is greyed for a temperature view (always linear). <b>Cross-section</b> on a bridge's drive
-  view shows its capacitors' ripple instead.</li>
+  view shows its capacitors' ripple instead. A view drawn as curves (Power integrity, Bode, efficiency, FB ripple, a
+  power stage's sweep) has no map: Layer, Current arrows, Log scale, Cross-section, Draw on board ▾ › Contours and Arrows,
+  Sharper map and Current capacity are greyed on it.</li>
 <li><b>Reading a map</b>: the <b>colour</b> is the current density (by default over three decades, log
   scale); the <b>arrows</b> are all the same size and point the way the current flows: how <i>many</i> there are
   shows how much flows (they crowd where it concentrates, idle copper has none). Weak current is never left
@@ -1440,7 +1460,7 @@ bar in the middle of each plot that waits; it goes when the picture arrives.</p>
   zoomed to it (as the Issues tab's <b>Zoom to it</b> and <b>Highlight its net</b> say); hovering over a bar names
   it. Where a green bar is drawn over a grey one, the click takes the green one.</li>
 <li><b>Spectrum</b>: the emission against the limit, harmonic by harmonic (or a simulated receiver's reading for
-  a bridge).</li>
+  a bridge; on a temperature view the hottest parts, at most 12, against the warning and error limits).</li>
 <li><b>Ctrl + mouse wheel</b> over a map zooms it; double-click shows the whole map; the wheel alone scrolls the
   page down to the cross-section and the spectrum. Next to the maps' toolbar is a button per map shown (<b>⤢ F.Cu</b>, <b>⤢ In2.Cu</b>,
   …): it opens that layer alone in a maximised window of its own, one window per layer. It follows the view,
@@ -1456,8 +1476,8 @@ bar in the middle of each plot that waits; it goes when the picture arrives.</p>
 <li><b>Draw on board ▾</b> holds what goes into KiCad: <b>Contours</b>, <b>Arrows</b> and <b>Hot loop</b>; <b>Further analysis ▾</b> the solves made from the last Simulate: <b>Sharper map</b>, <b>Thermal</b> and <b>Current capacity</b>. An entry that can't run yet is greyed in the menu with its reason, and the menu's button is greyed (hover: why) while none can. The main view of a power stage reads "hot loop Q1→Q2 (EMI)": the hot loop's current and emission, beside its DC and Bode views.</li>
 <li><b>Draw on board ▾ › Contours</b> and <b>Draw on board ▾ › Arrows</b> put the current's contours and arrows of the
   shown layer onto a drawing layer in KiCad (the current-drawing User layer); with <b>main layers</b> or <b>all
-  layers</b> chosen in Layer, Draw arrows draws every layer the maps show, overlaid on the same User layers (the
-  legend names them and where the peak is), Draw contours the busiest one. On a temperature map the contours are
+  layers</b> chosen in Layer, Arrows draws every layer the maps show, overlaid on the same User layers (the
+  legend names them and where the peak is), Contours the busiest one. On a temperature map the contours are
   isotherms, and there are no arrows; on a bridge's drive view, pick one of its legs first. The arrows drawn on the
   board get thicker where the current density is higher, on the heatmap's log scale: the thickest line at the
   result's peak, the thinnest three decades below it and lower (<b>Thinnest / Thickest arrow line</b> in
@@ -1546,7 +1566,7 @@ common-mode path (the switch node's capacitance to the chassis, a common-mode ch
 loop and spread spectrum have no circuit to draw. <b>Right-click</b> a change for a menu: the schematic in a window of
 its own (<b>Copy</b> puts the drawing on the clipboard as an image, <b>Save as PNG…</b> writes it), the schematic
 copied to the clipboard, the parts copied to the clipboard, <b>Check in Simulate</b>, this help. The buttons
-beside the schematic do the same. The schematic is an example of the topology with the advisor's values, not a
+beside the schematic, <b>Check in Simulate</b>, <b>Schematic…</b> and <b>Copy parts</b>, do the same. The schematic is an example of the topology with the advisor's values, not a
 footprint-level design: rate the parts for the stage's voltage and current. They are worked out on the stage's own solves (the loop, its moment and
 its input path stay), in moments:</p>
 <ul>
@@ -1595,7 +1615,7 @@ board's runs). Each run keeps:</p>
   minute.</li>
 </ul>
 <p>The table lists the runs, newest first: their time, your note, what <b>changed</b> since the run below it
-(board, settings, resolution, what-if), the errors and warnings, the worst radiated and conducted margins (and
+(board, settings, resolution, what-if), its resolution and whether it ran with what-if edits, the errors and warnings, the worst radiated and conducted margins (and
 which net or stage), how long it took, and whether the report is there. Select a run to write a <b>note</b> for it
 (Enter or <b>Save note</b>). <b>Compare</b> takes two selected runs (Ctrl-click), or one against the run before it:
 per net route, power stage and bridge the margins and loop inductance in both and the change (green: better, red:
@@ -1603,8 +1623,9 @@ something worse), then the issues fixed and new and the lines of the settings fi
 harmonic is its own: a few tenths of a dB come from where each run's frequency refinement landed.
 <b>Open report</b> (or a double-click) shows a run's page in the browser; <b>Open board copy</b> unpacks its board
 to a temporary file and opens it with the program Windows uses for <code>.kicad_pcb</code> files (it is checked
-against its fingerprint first); <b>Open folder</b> shows the folder; <b>Delete…</b> removes runs and the board
-copies no other run needs.</p>
+against its fingerprint first); <b>Open folder</b> shows the folder; <b>Load its configuration</b> puts the run's nets, stages, bridges,
+loads, rails and run settings back on the tabs (see <a href="#configs">Configurations</a>); <b>Delete…</b> removes
+runs and the board copies no other run needs.</p>
 <p>Keeping runs is on by default; <a href="#prefs">Preferences</a> turns it, or just the report page, off. A run
 takes, on a 6-layer, 200-part board, about 0.2 MB of results and 2.9 MB of report, plus 1 MB for the board copy
 when the board changed. The folder holds copies of the board, the
@@ -1913,8 +1934,8 @@ they are stored in <code>%LOCALAPPDATA%\GroundTruth\ui.json</code>. Hover over a
   command line has <code>--sparse</code>.</td></tr>
 <tr><td valign="top"><b>Plane screening</b></td><td>a plane with other planes on both sides (ground / power /
   ground) as two face sheets, so it screens one side from the other at high frequency. <i>off</i> (the default) keeps
-  one sheet per layer: fast, but a plane between two others reads 6-26 % low at high frequency. <i>on</i> is right to
-  within 1 % there, and a board-wide solve on a multi-layer board takes about 3.5 times as long. Press the
+  one sheet per layer: fast, but a plane between two others reads 7-27 % off at high frequency. <i>on</i> is right to
+  within 1 % there, and a board-wide solve on a multi-layer board takes about 1.1 times as long. Press the
   <b>(i)</b> button beside it for <a href="#screening">what it does, what it costs and when to turn it on</a>.
   <i>From the settings file</i>: its <code>analysis.plane_screening</code> (off when not set); the command line has
   <code>--plane-screening on|off</code>.</td></tr>
@@ -1927,6 +1948,9 @@ they are stored in <code>%LOCALAPPDATA%\GroundTruth\ui.json</code>. Hover over a
   slower when the cores are busy with other work. A compute server's own <i>threads</i> setting still applies; the
   result notes that it ran this way. Off (the default): the same figures on every computer. CLI:
   <code>--all-cores</code>.</td></tr>
+<tr><td valign="top"><b>Compute server</b></td><td><b>Run analyses on</b> (this computer, or a GroundTruth compute
+  server), <b>Server address</b>, <b>Access key</b>, <b>Test connection</b>, <b>Find servers</b> (on this network)
+  and <b>Server administration…</b>: see <a href="#server">Compute server</a>.</td></tr>
 <tr><td valign="top"><b>Thermal: Quality</b></td><td>draft, normal or fine: the thermal mesh, speed against
   detail and memory (the solve stops with a message above 60 % of this computer's memory). <i>From the settings
   file</i> keeps <code>thermal.quality</code>.</td></tr>
@@ -1957,8 +1981,8 @@ they are stored in <code>%LOCALAPPDATA%\GroundTruth\ui.json</code>. Hover over a
   the copper's (parts with a Terminal Sheet Resistance); the figures stay the copper's.</td></tr>
 <tr><td valign="top"><b>Return current arrows</b></td><td>the colour of the return current's arrows on the maps
   (cyan by default; the current's own stay white), in the plugin and in the exported report.</td></tr>
-<tr><td valign="top"><b>Contour line</b>, <b>Index contour line</b></td><td>the line widths of <b>Draw contours on
-  board</b>: the ordinary contour lines (0.04 mm by default) and the thicker index lines, every decade or every
+<tr><td valign="top"><b>Contour line</b>, <b>Index contour line</b></td><td>the line widths of <b>Draw on board ▾ ›
+  Contours</b>: the ordinary contour lines (0.04 mm by default) and the thicker index lines, every decade or every
   fifth isotherm (0.1 mm by default).</td></tr>
 <tr><td valign="top"><b>Thinnest / Thickest arrow line</b></td><td>the line widths of <b>Draw on board ▾ › Arrows</b>: each arrow is as thick as the current density at it, from the thinnest (three decades below the peak and lower) to the thickest (at the peak); 0.01 and 0.3 mm by default.</td></tr>
 <tr><td valign="top"><b>Zoom out in KiCad</b></td><td>how far KiCad zooms out around an item it shows (an issue
@@ -2279,7 +2303,9 @@ memory), <code>threads</code> (solves in parallel), <code>conducted</code> (cisp
 <code>conducted_class</code>, <code>limit_class</code> (CISPR 32 class A or B for radiated), <code>radiated_limit</code>
 (another radiated limit: MIL-STD-461G RE102 by name, e.g. <code>re102_ground_army</code> or
 <code>re102_aircraft_external</code> (fixed wing, from 2 MHz) or <code>re102_helicopter</code> (from 10 kHz), at 1 m with the standard's bandwidths; or a curve of your own: a name, the
-distance and its points), <code>mil461</code> (the MIL-STD-461 revision, <code>G</code> or <code>H</code>: under H
+distance and its points; below 30 MHz the estimate is the board loops' magnetic field, while the rod antenna there
+reads the vertical electric field, mostly from sources the model leaves out (a switch node's dV/dt, the cables):
+read a margin below 30 MHz as the loops' share only, not the unit's, as the route's or stage's notes say), <code>mil461</code> (the MIL-STD-461 revision, <code>G</code> or <code>H</code>: under H
 the ships' CE101 limit runs to 20 kHz; nothing else here differs; <code>ships</code> is CE101-1, the DC curve: AC-powered ship equipment's Figures CE101-2 / -3 are not modelled), <code>ce101</code> (MIL-STD-461 CE101,
 the input leads' current from 30 Hz to 10 kHz, ships under 461H to 20 kHz: <code>aircraft</code> or
 <code>ships</code>; a motor bridge's

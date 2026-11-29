@@ -142,6 +142,8 @@ class RouteResult:
     path: dict = field(default_factory=dict)              # the signal path at the worst harmonic (path_summary)
     responses: list = field(default_factory=list)         # Bode / pole-zero responses (analysis/transfer.Response)
     emissions: list[dict] = field(default_factory=list)
+    limit_name: str = ""                      # the radiated limit the emissions are judged against, in words
+    limit_spec: object = None                 # and that limit itself (a CISPR 32 class, or emi.RadiatedLimit): the plot
     worst: Optional[dict] = None
     route_xy: list[tuple[str, list[tuple[float, float]]]] = field(default_factory=list)
     signal_nets: list[str] = field(default_factory=list)  # the route's own nets (its signal): the rest is its return
@@ -156,6 +158,9 @@ class RouteResult:
         skip = ("grid", "layer_grids", "sheet_current", "sheet_vectors", "terminal_vectors", "section", "board_maps")
         d = {k: v for k, v in self.__dict__.items() if k not in skip}
         d["responses"] = [r.summary() for r in getattr(self, "responses", ())]
+        if d.get("limit_spec") is not None and not isinstance(d["limit_spec"], str):
+            import dataclasses
+            d["limit_spec"] = dataclasses.asdict(d["limit_spec"])      # a user / RE102 limit as plain data
         if self.grid is not None:
             d["grid"] = {"x0": self.grid.x0, "y0": self.grid.y0, "d_mm": self.grid.d, "nx": self.grid.nx,
                          "ny": self.grid.ny}
@@ -3108,9 +3113,15 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     currents = setup.currents
     res.emissions = emission_table(freqs, currents, m_curve, a.limit_spec(), a.distance_m, a.ground_reflection,
                                    harmonic_of=res.band.get("harmonic_of"))
+    # the plot names the limit and draws it from the standard itself (CISPR 32 class B, an RE102 curve, ...)
+    res.limit_name, res.limit_spec = a.limit_text(), a.limit_spec()
+    from ..emi.radiation import low_band_note
+    low = low_band_note(res.emissions, a.limit_spec())  # harmonics below 30 MHz judged: what the estimate is [A131]
     compared = [r for r in res.emissions if r["margin_db"] is not None]
     mark_quasi_static(res, model.board)
     res.notes += band_notes(res)
+    if low:
+        res.notes.append(low)
     if compared:
         res.worst = min(compared, key=lambda r: r["margin_db"])
         res.unsolved = unsolved_band(setup.spectrum_run, max(r["f"] for r in compared))
@@ -4512,10 +4523,6 @@ def _simulate(board: Board, config: Config, nets: Optional[list[str]], progress:
         result.notes.append(f"Use all cores: {solver_threads(config)} solver threads, up to {ALL_CORES_K} frequencies "
                             "per refinement round on a budget raised as much; figures can differ slightly from a "
                             "run without it, or on a computer with another number of cores")
-    from ..emi.radiation import below_30mhz_note
-    note = below_30mhz_note(config.analysis.limit_spec())            # a limit below 30 MHz: what the estimate is [A131]
-    if note and (config.nets or config.converters or config.bridges):
-        result.notes.append(note)
     issues = [] if part is not None else list(checks.issues)        # a part's check issues stay in result.checks
     specs = {s.name: s for s in config.nets}
     todo = [(k, r) for k, r in checks.routes.items() if not nets or k[0] in nets]

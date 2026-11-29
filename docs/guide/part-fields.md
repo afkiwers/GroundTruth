@@ -24,8 +24,6 @@ the [README](../../README.md); how the fields are read in detail: [the settings 
 | `Qrr` | FET | nC | `62 nanocoulomb` | a silicon body diode's reverse-recovery charge (GaN has none): recovery loss and current spike | |
 | `Qg` | FET | nC | `12 nanocoulomb` | total gate charge: the efficiency sweep's gate-drive loss Q_g·V_gate·f_sw per switch | Efficiency |
 | `Vds` | FET | V | `100V` | the switch's voltage rating: the fix advisor keeps the switch-node peak below 80 % of it | Run checks |
-| `Supply Voltage Min` | IC | V | `3.0V` | the lowest supply voltage it works at: the limit for the DC voltage at its supply pins (`pdn_dc_voltage`; empty: the rail's voltage less its ripple) | |
-| `Supply Current` | IC | A | `150mA` | its maximum current from the supply rail: half of it (summed over the rail's ICs) is the PDN's load step when the rail has none set, all of it the IC's draw in the rail's DC run | |
 | `Vf` | diode | V | `0.55V` | a buck's catch diode: its conduction loss | |
 | `Cj` | diode | pF | `120 picofarad` | a diode buck's catch-diode capacitance at the switch node: ringing, node charge current | |
 | `DCR` | inductor | mΩ | `6.9milliohm` | the winding resistance: winding loss, DC paths | DC loads, Thermal, Signal paths |
@@ -45,7 +43,6 @@ the [README](../../README.md); how the fields are read in detail: [the settings 
 | `Rated Voltage` | capacitor | V | `50V` | the half-rating point a single `Cbias` holds at | Run checks |
 | `Terminal Sheet Resistance` | inductor, capacitor, resistor, ferrite, FET, diode | Ω per square | `0.77mΩ` | the part's terminal metal over its pads: how a pad's current is shared between the board copper and the terminal (without it, or `0`: a perfect conductor, the pad dark with a sharp rim) | DC loads, Thermal |
 | `Terminal Metal` | inductor, capacitor, resistor, ferrite, FET, diode | thickness and material | `0.15mm bronze` | the same terminal as thickness and material (copper, brass, bronze, becu, tellurium); `Terminal Sheet Resistance` wins when both are given | DC loads, Thermal |
-
 | `Terminal Contact` | any part with a model (FET, diode, inductor, capacitor, resistor) | mm, per terminal | `D=4.09x3.86 S=4.5x0.9` | where the part's element joins each terminal's metal (a FET's die on its drain tab): one rectangle W x H per terminal, named by the symbol's pin name or the pad number, W along the footprint's x axis, `@dx/dy` to move it off the pads' centre; a terminal not listed keeps its whole pads. Counts only with `Terminal Sheet Resistance` or `Terminal Metal` | DC loads, Thermal |
 
 The same rectangles can go into the `GT` field as words of their own (`GT = conv1_hs, D=4x3.5`), which wins over
@@ -164,6 +161,8 @@ The decoupling capacitors on each rail; the regulator's output capacitors too.
 | `Cbias Voltage` | capacitor | V | `50V` | where a single `Cbias` holds | Converters, Bridges, Signal paths |
 | `Cbias Curve` | capacitor | µF (text) | `95nF@10V, 66nF@30V` | the DC-bias curve as text | Converters, Bridges, Signal paths |
 | `Dielectric` | capacitor | text | `X5R` | `C0G` / `NP0`: no DC-bias curve | Converters, Bridges, Signal paths |
+| `Supply Voltage Min` | IC | V | `3.0V` | the lowest supply voltage it works at: the limit for the DC voltage at its supply pins (`pdn_dc_voltage`; empty: the rail's voltage less its ripple) | |
+| `Supply Current` | IC | A | `150mA` | its maximum current from the supply rail: half of it (summed over the rail's ICs) is the PDN's load step when the rail has none set, all of it the IC's draw in the rail's DC run | |
 
 ## Thermal
 
