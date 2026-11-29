@@ -1740,11 +1740,6 @@ def _explain_peaks(setup: PdnSetup, config) -> None:
             # the level itself is what is short) and not without the capacitive side's value; why not, said
             if not (res.target_ohm and pk.get("margin_db", 99) < WARN_DB):
                 continue
-            if setup.res.resolution < 2:
-                # a peak's height and frequency depend on the grid (refboard: 2.54 Ω @ 4.2 MHz at 1x, 0.79 Ω @
-                # 5.6 MHz at 4x): its fix is only as good as the curve (only below PDN_MIN_RESOLUTION, set lower)
-                pk["grid_note"] = ("its height and frequency depend on the grid: check at resolution 2 or more "
-                                   "(Preferences) before adding parts")
             soft = trusted and pk.get("q", 9) < 1
             why = (f"a soft bump (Q {pk['q']:.2g}: it rings little; the level itself is short there)" if soft else
                    "no decap on the rail to try a fix beside" if not keys else
@@ -1807,9 +1802,6 @@ def _explain_peaks(setup: PdnSetup, config) -> None:
         else:
             w["cause"] = f"held by {hold} at its own resonance (its ESR and the copper's resistance)"
         w["fixes"] = []
-        if setup.res.resolution < 2 and ph <= 45:     # (an inductive rise converges; a resonance less so)
-            w["grid_note"] = ("its height and frequency depend on the grid: check at resolution 2 or more "
-                              "(Preferences) before adding parts")
         hold = setup.spot_of.get((p, w["f"]), hold)          # the spot refine drove round the point
         if w["margin_db"] >= WARN_DB:
             continue
@@ -1904,7 +1896,7 @@ def point_advice(pk: dict) -> str:
     """A peak's or worst point's fixes and notes as one text: the best fix, the layout advice (an inductive rise),
     why no fix, and the grid note."""
     parts = [fix_text(pk["fixes"][0])] if pk.get("fixes") else []
-    parts += [pk[k] for k in ("advice", "fix_note", "grid_note") if pk.get(k)]
+    parts += [pk[k] for k in ("advice", "fix_note") if pk.get(k)]
     return "; ".join(parts)
 
 
