@@ -141,7 +141,7 @@ def test_a_group_of_two_equal_stages_180_degrees_apart_cancels_its_fundamental(p
 
 def test_detection_groups_the_stages_one_controller_switches(tmp_path):
     """A discrete stage's controller is the IC on its switch node (discrete_buck_board(loop=True): U8, like the
-    LTC7890); two stages switched by one IC become a group named after it, 0° and 180° (in name order)."""
+    dual GaN buck controller); two stages switched by one IC become a group named after it, 0° and 180° (in name order)."""
     from boardgen import discrete_buck_board
     from groundtruth.adapters.file_source import load_board
     from groundtruth.analysis.detect import DetectedConverter, _interleave_proposals, _stage_controller

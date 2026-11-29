@@ -1,6 +1,6 @@
 """A synchronous stage's dead times and its rectifier's reverse recovery against closed forms (the user, of the
 converters' edge time: "why aren't we looking at dead time as well?", then "do all of it", "add a GT field ... to
-the IC on the schematic for each converter that contains the intended dead time", and, of the LTC7890's two
+the IC on the schematic for each converter that contains the intended dead time", and, of the dual GaN buck controller's two
 dead-time pins DTCA / DTCB, "do it": one dead time per switch-node edge).
 
 Losses [A48, A49]: at the hard edge (a buck's rise) the rectifier conducts in reverse for the whole dead time, at

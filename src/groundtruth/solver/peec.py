@@ -852,8 +852,8 @@ def _coarse_from_fine(geoms, x0: float, y0: float, d: float, nx: int, ny: int, s
 def _pieces(geom, tol: float = PIECE_TOL_MM) -> list:
     """The connected pieces of one net's copper: its polygons, grouped where they touch or lie within `tol` mm of
     each other (as one MultiPolygon). A union keeps two zone fills that only touch (at a point, or along an edge the
-    fills' rounding leaves a hair apart) as two polygons: refboard's +VDC on In1.Cu is two such fills, 0.0000
-    mm apart, which KiCad and the copper join, and taking each polygon for a piece cut the LM5008's supply off its
+    fills' rounding leaves a hair apart) as two polygons: refboard's +VBUS on In1.Cu is two such fills, 0.0000
+    mm apart, which KiCad and the copper join, and taking each polygon for a piece cut the diode-buck regulator's supply off its
     input (its conducted transfer 1e4 x low). Real gaps are tens of µm at the least (a fab's clearance)."""
     polys = _polygons(geom)
     if len(polys) <= 1:

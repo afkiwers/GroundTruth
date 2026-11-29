@@ -37,7 +37,7 @@ with the stage's SW pin):
     GT = dead1:20ns, dead2:30ns  the converter on its SW1 / SW2 pin (a dual controller's channels)
     GT = conv1_dead:20ns         the converter labelled conv1 (wins over the two above)
     GT = dead_rise:20ns, dead_fall:10ns    one edge of the switch node: rise = low side off -> high side on
-                                 (the LTC7890's DTCA), fall = high side off -> low side on (its DTCB); also
+                                 (the dual GaN buck controller's DTCA), fall = high side off -> low side on (its DTCB); also
                                  dead1_rise:20ns, conv1_dead_fall:10ns. For each edge the most specific word wins.
 
 A tag is <kind><id>_<role>: the kind (conv, hb), an optional id (letters and digits: conv1, conv5V, hbA) and the
@@ -91,7 +91,7 @@ HELP = {
         "The dead time of a synchronous converter goes on its controller IC (the part with the converter's SW pin): "
         "GT = dead:20ns for every converter it controls, dead1:20ns, dead2:30ns per channel (its SW1 / SW2 pin), or "
         "conv1_dead:20ns for the converter labelled conv1. One edge only: dead_rise:20ns (low side off, high side "
-        "on; the LTC7890's DTCA), dead_fall:10ns (high side off, low side on; its DTCB), also dead1_rise:20ns or "
+        "on; the dual GaN buck controller's DTCA), dead_fall:10ns (high side off, low side on; its DTCB), also dead1_rise:20ns or "
         "conv1_dead_fall:10ns. The rectifier FETs' Vsd and Qrr fields give the reverse conduction and the recovery "
         "charge.\n"
         "Several converters in one sheet: number them, conv1_hs, conv1_L, conv2_hs … (any letters or digits: "

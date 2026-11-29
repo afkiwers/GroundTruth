@@ -35,7 +35,7 @@ CLASS_ONE = re.compile(r"\b(C0G|COG|NP0|NPO)\b", re.I)    # class I ceramics: no
 DEFAULT_SHARE = 0.5         # a Cbias without its voltage holds at this share of the rated voltage [A57]
 # an IC's pins are bounded by its supply only when that supply is a logic or analog rail (op-amps to ±15 V, MCUs,
 # ADCs: their pins are clamped to it). A high-voltage controller's pins (soft-start, compensation, its internal
-# regulator) sit on its internal rails, far below its input: refboard's LTC7890 on 55 V gave its 100 nF soft-start
+# regulator) sit on its internal rails, far below its input: refboard's dual GaN buck controller on 55 V gave its 100 nF soft-start
 # capacitor 6 nF under that bound [A58]
 IC_SUPPLY_MAX = 18.0
 

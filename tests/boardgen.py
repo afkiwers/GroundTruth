@@ -521,7 +521,7 @@ def hot_loop_board(length: float = 20.0, width: float = 4.0, caps: Sequence[tupl
     beyond the strip's left end), "top" or "bottom" (across that edge, GND pad outside with a via).
     connector: J1 left of the strip (pin 1 on VIN by a track, pin 2 GND with a via) for the LISN.
     sw_pin: U1 also gets a SW pin with an inductor L1 to VOUT and an output capacitor (auto-detection).
-    out_pin: U1 also has a V_OUT pin on VOUT, the inductor's other side (like the LT3970's), with sw_pin.
+    out_pin: U1 also has a V_OUT pin on VOUT, the inductor's other side (like the integrated buck regulator's), with sw_pin.
     far_series: J1.1 is on VIN_IN instead, which reaches VIN through a 0R (R9) 9.5 mm below the strip, outside the
     region spanned by the switch, the capacitors and the connector (like a surge-stopper FET).
     gnd_via_mm: the "end" capacitors' GND pads sit on an F.Cu GND patch whose only via to the plane is this far to
@@ -668,14 +668,14 @@ def discrete_buck_board(out_connector: bool | str = False, shunt: bool = False, 
     pins, 1 mm holes, and no via: the GND pin's hole reaches the plane).
     shunt: a 10 mΩ current-sense resistor R10 in that track at x = 33 (J2.1 on VOUT_S behind it).
     surge_fet: J1.1 is on VBATT, which reaches VIN only through a surge stopper's series FET Q9 (D on VBATT, S on
-    VIN, its gate on Q9_G), like Q45 between J42 and +VDC on refboard.
+    VIN, its gate on Q9_G), like Q45 between J42 and +VBUS on refboard.
     post_stage: a regulator fed from the buck's output (U9: VIN on VOUT, SW on SW9 to L9 and V3, GND with a via),
-    like refboard's LT3970 on the LM5008's +12 V.
+    like refboard's integrated buck regulator on the diode-buck regulator's +12 V.
     victim (x0, x1, y): a reset line NRST on F.Cu (0.2 mm) from a 10k pull-up R5 at x0 to a microcontroller U5
     (STM32F030: NRST an input pin, GND with a via to the plane) at x1, along y (analysis/victims.py).
     bootstrap: a gate driver U7 (BOOST on BST, TG on TGU, GND) at (30, 26), its bootstrap capacitor C7 from BST to
     SW and a 2R gate resistor R7 from TGU to Q1's gate HG (analysis/safety.py: nets riding on the switch node).
-    loop: a controller U8 (pins SW1 on SW, ITH1, V_FB1, SENSE1+ / SENSE1-, GND) like refboard's LTC7890
+    loop: a controller U8 (pins SW1 on SW, ITH1, V_FB1, SENSE1+ / SENSE1-, GND) like refboard's dual GaN buck controller
     channel 1 (analysis/loop.py): L1's far side on VL, a 10 mΩ sense shunt RS from VL to VOUT with 10R filters RF1 /
     RF2 to the SENSE pins; on ITH1 a 2.2k (RC1) to a 22n (CC1) to GND and 22p (CH1) to GND; on V_FB1 100k (RT1) from
     VOUT and 25k (RB1) to GND.
@@ -745,7 +745,7 @@ def discrete_buck_board(out_connector: bool | str = False, shunt: bool = False, 
             g.via((36.0, 13.0), "GND")
     if post_stage:
         g.track((30.5, 14.0), (30.5, 21.5), "VOUT", width=0.6)
-        g.footprint("U9", "LT3970", "Package_SO:Fake_MSOP", (31.5, 22.0), [
+        g.footprint("U9", "integrated buck regulator", "Package_SO:Fake_MSOP", (31.5, 22.0), [
             {"number": 1, "at": (-1.0, -0.5), "net": "VOUT", "size": (0.6, 0.6), "pinfunction": "VIN"},
             {"number": 2, "at": (1.0, -0.5), "net": "SW9", "size": (0.6, 0.6), "pinfunction": "SW"},
             {"number": 3, "at": (0.0, 0.5), "net": "GND", "size": (0.6, 0.6), "pinfunction": "GND"}])
@@ -784,7 +784,7 @@ def discrete_buck_board(out_connector: bool | str = False, shunt: bool = False, 
         g.track((x1 + 0.6, y), (x1 + 0.6, y + 0.8), "GND", width=0.3)
         g.track((x0 + 0.5, y), (x1 - 0.6, y), "NRST", width=0.2)
     if bootstrap:
-        g.footprint("U7", "LTC7890", "Package_SO:Fake_TSSOP", (30.0, 26.0), [
+        g.footprint("U7", "dual GaN buck controller", "Package_SO:Fake_TSSOP", (30.0, 26.0), [
             {"number": 1, "at": (-1.0, 0.0), "net": "BST", "size": (0.4, 0.6), "pinfunction": "BOOST"},
             {"number": 2, "at": (0.0, 0.0), "net": "TGU", "size": (0.4, 0.6), "pinfunction": "TGUP"},
             {"number": 3, "at": (1.0, 0.0), "net": "GND", "size": (0.4, 0.6), "pinfunction": "GND"}])
@@ -792,7 +792,7 @@ def discrete_buck_board(out_connector: bool | str = False, shunt: bool = False, 
         g.two_pin("R7", "2R", (22.0, 26.0), "TGU", "HG")
     if loop:
         pins = [("SW1", "SW"), ("ITH1", "ITH"), ("V_{FB1}", "FB"), ("SENSE1+", "SP"), ("SENSE1-", "SN"), ("GND", "GND")]
-        g.footprint("U8", "LTC7890", "Package_DFN_QFN:Fake_QFN", (8.0, 26.0), [
+        g.footprint("U8", "dual GaN buck controller", "Package_DFN_QFN:Fake_QFN", (8.0, 26.0), [
             {"number": k + 1, "at": (-2.5 + k, 0.0), "net": net, "size": (0.4, 0.6), "pinfunction": fn}
             for k, (fn, net) in enumerate(pins)])
         g.two_pin("RC1", "2.2k", (4.0, 22.0), "ITH", "ITHC")

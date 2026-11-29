@@ -262,9 +262,9 @@ def test_TW7_a_track_with_a_gap_is_not_connected(tmp_path):
 @pytest.mark.parametrize("gap, joined", [(1e-7, True), (0.02, False)])
 def test_TW12_copper_that_touches_is_one_piece_and_a_real_gap_is_not(tmp_path, gap, joined):
     """TW-12: two 10 x 4 mm PWR fills end to end, `gap` mm apart, a pad on each. 1e-7 mm (fills that touch but a
-    union keeps apart: refboard's +VDC on In1.Cu) conducts as the same copper drawn as one 20 mm fill, its
+    union keeps apart: refboard's +VBUS on In1.Cu) conducts as the same copper drawn as one 20 mm fill, its
     drop within 0.5 %; 0.02 mm (above the 5 µm tolerance, below any cell) is not connected. With each polygon a
-    piece of its own, the touching fills were cut apart (the LM5008's input on refboard, round 5)."""
+    piece of its own, the touching fills were cut apart (the diode-buck regulator's input on refboard, round 5)."""
     def board(split: bool):
         """The two fills (`gap` apart) or one fill over both."""
         g = BoardGen(layers=2, size=(30.0, 12.0))

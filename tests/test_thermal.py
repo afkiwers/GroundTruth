@@ -159,7 +159,7 @@ def test_part_losses_follow_the_operating_point(tmp_path):
     assert "turn-on edge" in rows["Q1"]["what"] and "C_oss·V²" in rows["Q1"]["what"]
     assert rows["Q2"]["power_w"] == pytest.approx((1 - d) * i2 * 0.010)
     assert rows["L1"]["power_w"] == pytest.approx(i2 * 0.020)
-    with_q = replace(cfg, converters=[replace(spec, q_oss=38e-9)])               # the EPC2306's Q_OSS
+    with_q = replace(cfg, converters=[replace(spec, q_oss=38e-9)])               # the GaN FET's Q_OSS
     rows = {r["ref"]: r for r in part_losses(board, with_q, [res])[0]}
     assert rows["Q1"]["power_w"] == pytest.approx(d * i2 * 0.010 + edge + 38e-9 * 24 * 500e3)
     assert "Q_oss·V" in rows["Q1"]["what"]

@@ -49,7 +49,7 @@ RDS_ON_TC = 0.005              # per K: a FET's R_DS(on) over temperature when t
 COPPER_TC = 0.00393            # per K: a copper winding's resistance [IEC 60028] (thermal.materials.COPPER.alpha)
 PART_T_REF = 25.0              # °C the entered R_DS(on) and DCR are for (a datasheet's) [A108]
 DIODE_VF = 0.5
-# s per edge, a synchronous stage without a dead time: an adaptive controller's (the LTC7890's with its DTCx pins on
+# s per edge, a synchronous stage without a dead time: an adaptive controller's (the dual GaN buck controller's with its DTCx pins on
 # GND [ADI LTC7890]) [A48]
 DEFAULT_DEAD_TIME = 20e-9
 # Steinmetz exponents of an inductor's core loss without the maker's: a moulded metal-powder core's [A98]

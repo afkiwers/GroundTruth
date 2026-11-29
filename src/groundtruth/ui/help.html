@@ -296,7 +296,7 @@ in the schematic: see <a href="#siglabels">Labelling a signal path</a>.</p>
   suggestion with its driver and receivers from the pin types; the status line says what was added, and asks for
   the frequency and rise time where the net's kind of signal is unknown. A net of unknown kind driven by an op-amp
   with a <b>Slew Rate</b> or <b>GBW</b> / <b>Bandwidth</b> field (an analog output, a buffered sensor) gets the
-  fastest full swing that op-amp can make instead of 10 MHz / 2 ns: a TLV6001 (0.5 V/µs) gives 5.28 µs edges at
+  fastest full swing that op-amp can make instead of 10 MHz / 2 ns: an op-amp (0.5 V/µs) gives 5.28 µs edges at
   48.2 kHz. Set the real signal if it is slower. Ground nets and power-stage switch
   nodes are refused with the reason. A net that looks like a supply (a power pin on it, a supply name such as
   +3V3, VIN, RAIL) or carries a power stage's current is refused too, but you are asked whether to add it as a
@@ -501,7 +501,7 @@ field is empty and the losses take that R), <font color="@WARN@">!</font> where 
 schematic's, or the Parts tab's R): it is saved at once, and what is typed in the other fields stays. The controller's
 <b>spread spectrum</b> is on the form: <b>Spread spectrum (%)</b> (f_sw dithered up to that much above it; empty:
 off), <b>Spread mode</b> (random hops, or a triangle sweep) and <b>Spread rate</b> (the triangle's modulation
-frequency; greyed for random). <b>random</b> is the pseudo-random dither most controllers use (the LTC7890's too): a new
+frequency; greyed for random). <b>random</b> is the pseudo-random dither most controllers use (the dual GaN buck controller's too): a new
 frequency every switching cycle, no rate needed (a settings file may still give <code>spread_rate</code> as hops per
 second; the form's Update saves none for random). A <b>triangle</b> needs its modulation frequency from the
 controller's datasheet: how fast the sweep runs against the EMI receiver's bandwidth (9 kHz from 150 kHz to 30 MHz)
@@ -532,7 +532,7 @@ current and the efficiency sweep.</p>
 rectifier, a buck's low side or a boost's high side). Before each switch turns on, both are off for a dead time;
 the inductor current meanwhile flows through the rectifier FET in reverse, at <b>Reverse V_SD</b> (about 1.5-2 V for
 GaN, 0.8 V for a silicon body diode) instead of across its R_DS(on). Each edge of the switch node has its own:
-<b>Dead time, rise</b> (low side off → high side on; the LTC7890's DTCA) and <b>Dead time, fall</b> (high side off →
+<b>Dead time, rise</b> (low side off → high side on; the dual GaN buck controller's DTCA) and <b>Dead time, fall</b> (high side off →
 low side on; its DTCB). At the main switch's turn-on (a buck's rise, the hard edge) the whole dead time is reverse
 conduction, at the ripple's valley current. At its turn-off (a buck's fall, the soft edge) the inductor current, at
 its peak, first swings the node across, moving both FETs' output charge (2·Q_oss, else 2·C_oss·V): only the rest of
@@ -544,7 +544,7 @@ labels</a>): <code>dead:20ns</code> for both edges of every converter it control
 <code>dead2:30ns</code> per channel (its SW1 / SW2 pin), <code>conv1_dead:20ns</code> for the converter labelled conv1,
 and any of them for one edge: <code>dead_rise:20ns</code>, <code>dead1_fall:10ns</code>,
 <code>conv1_dead_rise:15ns</code> (for each edge the most specific word wins). The values are then marked ◆ like the
-parts' fields. Empty: 20 ns (an adaptive controller's; the LTC7890 with its DTCA / DTCB pins on GND). V_SD comes from the rectifier FETs' <code>Vsd</code>
+parts' fields. Empty: 20 ns (an adaptive controller's; the dual GaN buck controller with its DTCA / DTCB pins on GND). V_SD comes from the rectifier FETs' <code>Vsd</code>
 field, else 2 V for a GaN part and 0.8 V otherwise. A silicon FET's body diode also has a reverse-recovery charge
 <b>Q_rr</b> (its <code>Qrr</code> field; GaN has none, leave it empty): the main switch sweeps it out at its hard turn-on
 (Q_rr·V·f_sw of loss), the hot loop carries it as a current spike of I_rr = √(2·Q_rr·di/dt) (in the conducted and
@@ -561,7 +561,7 @@ radiated spectra), and when the recovery snaps off it adds an overshoot I_rr·�
   connector), a common-mode budget, input-filter guidance, and the DC power paths with their current density and
   via loads.</li>
 <li><a name="interleave"></a><b>Interleaved stages.</b> The channels of a dual or multiphase controller (two
-  bucks driven by one LTC7890, say) switch at one frequency, each delayed by its phase. Give them the same
+  bucks driven by one dual GaN buck controller, say) switch at one frequency, each delayed by its phase. Give them the same
   <b>Interleave group</b> name and each its <b>Phase (°)</b> from the controller's datasheet (empty: the group's
   stages 360°/n apart, in list order). <b>Detect…</b> proposes a group for the stages one IC switches, 0° and 180°
   for two: check the datasheet, some controllers run their channels in phase. Simulate then adds the stages' input
@@ -1017,7 +1017,7 @@ the border to fit the column to its contents (the Note column too, past its usua
   each part as a two-terminal impedance (R, C, L, ESR, ESL); a switch is part of its power stage's hot loop instead,
   so its row stays <code>open</code> with empty cells. Its fields are read into the stage it belongs to: see them on
   the <a href="#converters">Converters tab</a> (or <a href="#bridges">Motor bridges</a>), each marked ◆ "from the
-  schematic" in the stage's form (refboard's Q41 EPC2306: conv1's rds_on 3.1 mΩ, c_oss 616 pF, q_oss 44 nC,
+  schematic" in the stage's form (refboard's Q41 GaN FET: conv1's rds_on 3.1 mΩ, c_oss 616 pF, q_oss 44 nC,
   v_sd 1.6 V).</li>
 <li>an inductor or ferrite: <b>R / DCR</b> is its winding's DC resistance (a <b>DCR</b> field on its symbol fills it).
   Without one it is suggested at 50 mΩ (a ferrite 100 mΩ), a placeholder, not the part's own: its Schematic cell says
@@ -1933,11 +1933,11 @@ they are stored in <code>%LOCALAPPDATA%\GroundTruth\ui.json</code>. Hover over a
   them: SuperLU). <i>From the settings file</i>: its <code>analysis.sparse</code> (auto when not set); the
   command line has <code>--sparse</code>.</td></tr>
 <tr><td valign="top"><b>Plane screening</b></td><td>a plane with other planes on both sides (ground / power /
-  ground) as two face sheets, so it screens one side from the other at high frequency. <i>off</i> (the default) keeps
-  one sheet per layer: fast, but a plane between two others reads 7-27 % off at high frequency. <i>on</i> is right to
+  ground) as two face sheets, so it screens one side from the other at high frequency. <i>off</i> keeps
+  one sheet per layer: a little faster, but a plane between two others reads 7-27 % off at high frequency. <i>on</i> (the settings file's default) is right to
   within 1 % there, and a board-wide solve on a multi-layer board takes about 1.1 times as long. Press the
-  <b>(i)</b> button beside it for <a href="#screening">what it does, what it costs and when to turn it on</a>.
-  <i>From the settings file</i>: its <code>analysis.plane_screening</code> (off when not set); the command line has
+  <b>(i)</b> button beside it for <a href="#screening">what it does, what it costs and when to turn it off</a>.
+  <i>From the settings file</i>: its <code>analysis.plane_screening</code> (on when not set); the command line has
   <code>--plane-screening on|off</code>.</td></tr>
 <tr><td valign="top"><b>All cores</b> (opt-in)</td><td>"Use every core": Solver threads <i>auto</i> uses every
   physical core (not at most 4), and after the first frequencies the refinement solves up to 4 frequencies per net or
@@ -2418,16 +2418,18 @@ GMRES iterations off, 870 on) on the CPU, and a whole Simulate of that board's 6
 memory. Your board's figure depends on how many layers split and on how much of the Simulate is board-wide solving.
 Emission and loop figures also move: on that board the loop inductance changed by 1 % and an emission margin by up
 to a few dB (part of that from where the solver's adaptive frequencies land).</p>
-<p><b>When to turn it on:</b> a stack with a plane between two others where you care about the high-frequency
-loop or emission (above a few tens of MHz): stripline-like inner layers, ground / power / ground. <b>Leave it
-off</b> for quick runs, boards with two layers or with signals over one plane, and when the answer only has to rank
-layouts.</p>
+<p><b>On by default</b> (since 2026-11-29: off until then, chosen when it cost 3.5 times as long; since the
+preconditioner fix [A94] it costs about 1.1 times). It matters for a stack with a plane between two others where
+you care about the high-frequency loop or emission (above a few tens of MHz): stripline-like inner layers,
+ground / power / ground. <b>Turning it off</b> saves about a tenth of a board-wide solve; on a board with two
+layers, or signals over one plane only, it changes nothing.</p>
 <p><b>The two ways to set it</b> (a run takes the command line's value, else this computer's Preferences, else the
 settings file's):</p>
 <ul>
 <li><b>In the settings file</b> (travels with the board, so a CI run reproduces it):
-<code>analysis: plane_screening: true</code> (<code>false</code>, the default, when not set). On the command line:
-<code>groundtruth simulate BOARD --plane-screening on</code> (or <code>off</code>) for that run alone.</li>
+<code>analysis: plane_screening: false</code> to turn it off (<code>true</code>, the default, when not set). On
+the command line: <code>groundtruth simulate BOARD --plane-screening off</code> (or <code>on</code>) for that run
+alone.</li>
 <li><b>In Preferences</b> (this computer only): <b>Plane screening</b>, <i>From the settings file</i> (the default),
 <i>off</i> or <i>on</i>. The <b>(i)</b> button beside it opens this section.</li>
 </ul>
@@ -3019,6 +3021,7 @@ the ones the plugin's <code>requirements.txt</code> names.</p>
 <tr><td>pyparsing</td><td>Matplotlib</td><td>MIT</td></tr>
 <tr><td>python-dateutil</td><td>Matplotlib</td><td>Apache-2.0 or BSD-3-Clause</td></tr>
 <tr><td>six</td><td>python-dateutil</td><td>MIT</td></tr>
+<tr><td>tzdata</td><td>python-dateutil (the time-zone database, on Windows)</td><td>Apache-2.0</td></tr>
 <tr><td>mpmath</td><td>SymPy (its arbitrary-precision numbers)</td><td>BSD-3-Clause</td></tr>
 </table>
 

@@ -385,7 +385,7 @@ def _labelled_path(board: Board, config: Config, net: str, marks: dict, by_net: 
     net to its output's, components.models.amplifier_pins), never into a supply or reference net. Unlabelled nets
     count only where they lie between labelled ones: branches ending in an unlabelled net (a filter capacitor's
     ground side, a load resistor) are trimmed off, one dead end at a time. refboard's current sense: the
-    ZXCT1107 U42's output (sig_drv:3) through the buffer U41 (amp_in:1, amp_out:4) and R41, 4.7 kΩ, to the ADC
+    current-sense amplifier U42's output (sig_drv:3) through the buffer U41 (amp_in:1, amp_out:4) and R41, 4.7 kΩ, to the ADC
     input /MCU/ADC_SENSE_1 (sig_rx:9 on U53): one path, R41 in `through`."""
     from ..components.models import amplifier_pins
     refs = set(config.reference_nets)
@@ -677,7 +677,7 @@ def _leg_nodes(board: Board, config: Config, fets: Optional[dict] = None, ground
 
 def pass_switches(board: Board, config: Config) -> dict[str, tuple[str, str]]:
     """Series pass FETs: (drain net, source net) of each FET that only connects two supply nets when on, like a
-    surge stopper's or a reverse-polarity FET (Q45 between J42's V_SUPPLY and +VDC on refboard): a gate
+    surge stopper's or a reverse-polarity FET (Q45 between J42's V_SUPPLY and +VBUS on refboard): a gate
     pin, drain and source on two different nets, neither ground nor carrying an inductor (a switching FET always
     touches its switch node's inductor) nor a half-bridge's switch node (a motor bridge's high side), and no series
     model yet (the default 'open')."""
@@ -863,7 +863,7 @@ def _stage_controller(board: Board, spec: ConverterSpec, by_net: dict) -> Option
 
 
 def _interleave_proposals(board: Board, found: list[DetectedConverter], by_net: dict):
-    """Stages switched by one IC (the channels of a dual or multiphase controller, like refboard's LTC7890
+    """Stages switched by one IC (the channels of a dual or multiphase controller, like refboard's dual GaN buck controller
     U43 for SW1 and SW2) become an interleave group named after it, 360°/n apart in name order: what most such
     controllers do, but some run their channels in phase or set the phase by a pin, so a reason asks to check the
     datasheet (analysis/interleave.py)."""

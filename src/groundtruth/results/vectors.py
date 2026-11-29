@@ -84,7 +84,7 @@ def arrow_field(grid, K: np.ndarray, Kx: np.ndarray, Ky: np.ndarray, n_across: i
     i, j = np.meshgrid(np.arange(nx), np.arange(ny), indexing="ij")
     # the copper by net (Grid.label): a spot takes the nodes of ONE net, the one carrying the most current in it, so
     # a narrow strip between two pours of another net keeps its arrows on itself and at its own density (the user:
-    # refboard's 1 mm +VDC strip on In1.Cu between two GND pours had its arrows averaged with the idle ground and put
+    # refboard's 1 mm +VBUS strip on In1.Cu between two GND pours had its arrows averaged with the idle ground and put
     # on it, then drawn as GND's return current). Nets with no current worth an arrow are left out.
     label = getattr(grid, "label", None)
     if label is not None and getattr(grid, "nets", None):

@@ -776,7 +776,7 @@ class _FixSearch:
             return fine + _size(st.cavity) * len(ev.base_cav) * 1.5
         # The rest: the greedy rounds of the power stages, the checks at the harmonics near the limit and the
         # verification. They only run when something is selected, so they count half (on the real board three
-        # SW_CLK candidates were all rejected, and the bar then jumped from 10 % to the end).
+        # DBG_CLK candidates were all rejected, and the bar then jumped from 10 % to the end).
         self.n_sel = min(len({s.issue.fingerprint for s in todo if s.issue is not None}),
                          self.max_fixes * max(len(self.setups), 1))
         rest = 0.5 * (sum(_size(ev.setup.fine) * GREEDY_POOL * (self.max_fixes - 1)

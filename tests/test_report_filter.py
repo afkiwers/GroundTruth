@@ -42,7 +42,7 @@ def _issues() -> list[Issue]:
     vds_rating 1 (error), plane_resonance 1 (info)."""
     def one(check, sev, k):
         """An issue of `check` at `sev`, its own location."""
-        return Issue(check, sev, "+VDC", f"{check} {k}", (float(k), 0.0), key=str(k))
+        return Issue(check, sev, "+VBUS", f"{check} {k}", (float(k), 0.0), key=str(k))
     return [one("clearance_voltage", "warning", 1), one("clearance_voltage", "warning", 2),
             one("clearance_voltage", "error", 3), one("cap_voltage", "warning", 4), one("cap_voltage", "warning", 5),
             one("vds_rating", "error", 6), one("plane_resonance", "info", 7)]
@@ -150,9 +150,9 @@ def test_the_pager_pages_the_issues_with_their_filters(tmp_path):
     Error filter goes back to the first page of its 20; a check whose one row is the last shows it (the page counted
     again: inside the report's section it was not); a sort goes back to page 1."""
     import json
-    issues = [Issue("cap_voltage" if k % 2 else "clearance_voltage", "error" if k % 3 == 0 else "warning", "+VDC",
+    issues = [Issue("cap_voltage" if k % 2 else "clearance_voltage", "error" if k % 3 == 0 else "warning", "+VBUS",
                     f"m {k}", (float(k), 0.0), key=str(k)) for k in range(60)]
-    issues.append(Issue("late", "warning", "+VDC", "one check, after the first page", (99.0, 0.0), key="late"))
+    issues.append(Issue("late", "warning", "+VBUS", "one check, after the first page", (99.0, 0.0), key="late"))
     res = json.loads(_edge_probe(tmp_path, html._issues(issues), PAGER_PROBE).replace("&quot;", '"'))
     assert res["first"] == [25, "Rows 1–25 of 61"] and res["page2"] == [25, "Rows 26–50 of 61"]
     assert res["fifty"] == [50, "Rows 1–50 of 61"] and res["all"] == [61, "Rows 1–61 of 61", 0]

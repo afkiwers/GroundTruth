@@ -59,7 +59,7 @@ lines since e9b2c7d.
 | Bode sweep | `simulate.sweep_range`, `bode_paths`, `network_responses` | log-spaced f, s = j2πf | — | — | inspection; M3 | test_bode | see §8 |
 | Step response | `Circuit.step` (BDF2), `simulate._step_of`, `transfer.step_metrics` | C x' + G x = b u | 12 τ of the slowest pole, 3000 steps | [Gear 1971], [Ogata 2010] | closed form RLC overshoot S1 (Q 2-300); unstable S2 | test_step (4) | see §9 |
 | Bandwidth limit | `transfer.upper_3db`, `_bandwidth_and_stability`; tile: `gain_figures` | −3 dB frequency | from the passband peak (check) / the low-frequency gain (tile) | [Franco 2015] | closed form one pole W1, second order Q 0.7-2 W2 | test_analog_net | see §10 |
-| ADC signal | the user's settings `freq: 1kHz, rise_time: 2us` | the trapezoid's repetition and edge (NetSpec.freq, rise_time) | the emission spectrum's source | ZXCT1107 datasheet DS35033 | inspection | — | see §11 |
+| ADC signal | the user's settings `freq: 1kHz, rise_time: 2us` | the trapezoid's repetition and edge (NetSpec.freq, rise_time) | the emission spectrum's source | current-sense amplifier datasheet DS35033 | inspection | — | see §11 |
 | Presentation | `plots.draw_bode` legend, `pz_tip`, `results_panels._hover`, report tables | f0, Q, ζ = 1/2Q | — | [Ogata 2010] | test_transfer (legend, hover) | 2 | see §13 |
 
 ### Initial risk assessment
@@ -86,7 +86,7 @@ not). Lower: the MNA stamps (textbook, already compared with closed forms), the 
 | Murata 2022 | Murata, "SimSurfing Multilayer Ceramic Capacitors Characteristics Viewer: Measurement Conditions," Sept. 2022, pp. 7-8 (ds.murata.com/simsurfing_data/pdf/en-us/mlcc/sim_mlcc_measuringcond_e.pdf) | DC-bias data are an LCR meter's small-signal capacitance (1 kHz for C ≤ 10 µF, 120 Hz above; 0.5-1 Vrms) at each DC bias from 0 V to the rated voltage, 25 °C, 60 s applied; C0G "hardly change" | typical characteristics, not guaranteed limits; no data above the rated voltage (new key) |
 | ADI MLCC note | Analog Devices, "How to Measure Capacity Versus Bias Voltage on MLCCs" (analog.com technical article) | the effect is present in all class II MLCCs and differs considerably between types: use the part's own curve | (supporting, not cited in code) |
 | Lcapy | M. Hayes, Lcapy 1.26 (lcapy.readthedocs.io), symbolic linear circuit analysis on SymPy | the independent reference solver of this audit | its own models of R, L, C, E (VCVS) only |
-| ZXCT1107 | Diodes Inc., ZXCT1107/1109/1110 datasheet DS35033 Rev. 3-2, July 2011, pp. 3, 8 | its 650 kHz bandwidth at R_GAIN 2.5 kΩ; the pulse responses at 10 kΩ | typical values |
+| current-sense amplifier data sheet | Diodes Inc., ZXCT1107/1109/1110 datasheet DS35033 Rev. 3-2, July 2011, pp. 3, 8 | its 650 kHz bandwidth at R_GAIN 2.5 kΩ; the pulse responses at 10 kΩ | typical values |
 
 Unverified: the page of Gear 1971 with BDF2's damping formula (not opened in this audit; the claim is checked
 numerically instead, §9).
@@ -162,7 +162,7 @@ the tile (`gain_figures`) within 7e-4; **the check (`upper_3db`, from the peak) 
 the 10-90 % edge of the trapezoid whose harmonics drive the emission estimate (emi/path, simulate._signal_harmonics).
 They are not a sampling rate, a sampling period, an acquisition or a conversion time: GroundTruth does not model the
 ADC's sampling (its receiver is a load C, 5 pF by default). 1 kHz is the user's max_bandwidth for the path (the
-measured current's band); 2 µs is read off the ZXCT1107's typical pulse responses at R_GAIN 10 kΩ (DS35033 p. 8,
+measured current's band); 2 µs is read off the current-sense amplifier's typical pulse responses at R_GAIN 10 kΩ (DS35033 p. 8,
 measured on the ZXCT1110 test circuit), refboard's R42 / R59. A 1 kHz trapezoid with 2 µs edges has its spectrum
 corner at 1/(π·2 µs) = 159 kHz, far below CISPR's 30 MHz start: consistent with the run's "no radiated worst case".
 Status: verified with limitations (typical data, read from a plot; the ADC itself not modelled) (AA-11).
@@ -213,7 +213,7 @@ branch: 1117 passed, 1 skipped, 0 failed.
 
 Refboard (refboard, the user's settings and the estimated Cbias curves, read only; `tools/dev/cap_bias_dump.py`, main
 fa9fa4f in a worktree against the branch): of 89 capacitors with a curve, one moved by more than 0.5 V: C51
-(the LM5008's feedback network, fed from the 0-55 V switch node through resistors) 55 V → 52.5 V (−2.48 … 52.5 V),
+(the diode-buck regulator's feedback network, fed from the 0-55 V switch node through resistors) 55 V → 52.5 V (−2.48 … 52.5 V),
 5.21 → 5.52 nF. C41 / C50 stay at ≤ 3.3 V (99.3 nF, now set by U53's ADC pins rail to rail); U43's soft-start,
 compensation and DRVCC capacitors stay unknown (a 55 V controller's pins are not sources). The board has no op-amp
 feedback capacitor, divider capacitor or ± rail with a curve, so AA-1 / AA-2 change little there; their benchmarks
@@ -222,7 +222,7 @@ are the circuits where they matter.
 ## 16. Remaining limitations and unsupported configurations
 
 - **No SPICE comparison**: no simulator is installed here; the independent solver is Lcapy (symbolic MNA), the
-  op-amp in it the same macromodel. A comparison with a vendor op-amp model (a TLV6001 SPICE macro) would test the
+  op-amp in it the same macromodel. A comparison with a vendor op-amp model (an op-amp SPICE macro) would test the
   macromodel's fidelity, which this audit does not (only the solver).
 - **The DC operating point is linear**: no diodes, transistors, regulators or op-amp saturation (an op-amp's output
   is clipped only to the board's span of voltages); IC pins other than low-voltage drivers are open. A net reached

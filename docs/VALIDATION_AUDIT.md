@@ -421,7 +421,7 @@ The user: "continue with fixing the other issues as well a continue your audit",
   |---|---|---|---|
   | Line Z0, outer / inner | 52.7 / 54.5 Ω | 44.8 / 38.6 Ω | field-solved cut: 43.1-43.8 / 35.6-41.7 Ω |
   | Worst margin SPI_SCK / SPI_MISO / SPI_MOSI | +15.3 / +18.8 / +18.8 dB | +13.9 / +18.1 / +17.8 dB | +11.4 / +14.8 / +15.4 dB; with lossy path lines (round 4) +11.7 / +15.1 / +15.7 dB |
-  | Other nets' worst margins | – | within −0.7 to +0.6 dB of old | SW_CLK +32.8 → +40.5 dB; Net-(U41--) +45.7 → +22.1 and ADC_SENSE_1 +34.2 → +21.4 dB, a lossless line at a resonance: with the lines' loss (round 4) +30.1, ADC_SENSE_2 +33.6; the rest within −1.5 to +2.1 dB |
+  | Other nets' worst margins | – | within −0.7 to +0.6 dB of old | DBG_CLK +32.8 → +40.5 dB; Net-(U41--) +45.7 → +22.1 and ADC_SENSE_1 +34.2 → +21.4 dB, a lossless line at a resonance: with the lines' loss (round 4) +30.1, ADC_SENSE_B +33.6; the rest within −1.5 to +2.1 dB |
   | conv1 switch-node copper loss, sustained density | 19.5 mW, 28.5 A/mm² | 27.7 mW, 35.9 A/mm² | 29.7 mW, 37.4 A/mm² |
   | conv2 switch-node copper loss | 17.6 mW | 20.3 mW | 21.5 mW |
   | Hot-loop L, radiated and conducted margins, other DC paths | – | unchanged | hot loops +6 % (conv1 1.48 → 1.57 nH), margins within 0.2 dB, control loops unchanged |
@@ -550,18 +550,18 @@ the last digit or two.
   skin depth, strip and plane alike [A36]; dielectric G = ωC tan δ with the filling factor), γ = α + jβ in the
   cascade. Verified: a matched 100 mm microstrip's end voltage against e^(-αl) with Pozar's α at 0.3 / 1 / 3 GHz
   within 0.5 %, an open quarter-wave stub's input against Z0·tanh(αl) within 0.5 % (tests/test_path.py). On refboard:
-  ADC_SENSE_1 +21.4 → +33.5 dB (C41 carries 1.0 × the input current, not 4.5 ×), ADC_SENSE_2 +30.1 → +35.4,
+  ADC_SENSE_1 +21.4 → +33.5 dB (C41 carries 1.0 × the input current, not 4.5 ×), ADC_SENSE_B +30.1 → +35.4,
   the SPI nets +0.4 dB, the converters and the issue counts unchanged (`out/path_loss/full/`). With the return
   plane's loss from Johnson's spread instead of "as much as the strip" (A36 revised, `plane_resistance`, the closed
   form within 0.1 % of the integrated spread): +30.1, +33.6, +0.3 dB (`out/path_loss/johnson/`). Net-(U41--) stays at
   +22.1 dB: its worst is a board-wide plane resonance at 1590 MHz, not the path (the grid note applies).
 - **What the analog nets' numbers mean.** Net-(U41--), /MCU/ADC_SENSE_1 and _2 ran on detection's generic
-  10 MHz / 2 ns (`class: Signal`, unreviewed): a current-sense signal of a few kHz behind a TLV6001 (0.5 V/µs) has
+  10 MHz / 2 ns (`class: Signal`, unreviewed): a current-sense signal of a few kHz behind an op-amp (0.5 V/µs) has
   nothing near 310 MHz or 1.59 GHz, so their margins there (and the line-loss change on ADC_SENSE_1) describe a
   signal that does not exist. Their real concern is susceptibility (victims.py). Detection now gives a net its
   driving op-amp's fastest full swing where the op-amp has the data [A37]: Net-(U41--) 5.28 µs at 48.2 kHz; the
-  ADC paths start at the ZXCT1107 (no such data), so they keep 10 MHz / 2 ns until their signal is set by hand.
-  Set by hand on 2026-10-22: 1 kHz, 2 µs (the ZXCT1107's pulse response at R_GAIN 10 kΩ; 540 ns from its 650 kHz
+  ADC paths start at the current-sense amplifier (no such data), so they keep 10 MHz / 2 ns until their signal is set by hand.
+  Set by hand on 2026-10-22: 1 kHz, 2 µs (the current-sense amplifier's pulse response at R_GAIN 10 kΩ; 540 ns from its 650 kHz
   bandwidth at 2.5 kΩ already ended the spectrum at 5.9 MHz), so they have no radiated worst case (CISPR starts at
   30 MHz) and no plane-resonance warning.
 - **The GPU path on a small GPU (NEXT_STEPS 7).** All of it is complex128, which a GeForce card runs at 1/64 of

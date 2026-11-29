@@ -61,7 +61,7 @@ class PowerTree:
 
 def _short(net: str) -> str:
     """A net's name without its sheet path ("/DCDC Stage/Rails/+5V" -> "+5V") and KiCad's text markup's braces
-    ("V_{BATT}" -> "V_BATT")."""
+    ("V_{IN}" -> "V_IN")."""
     return (net.rsplit("/", 1)[-1] or net).replace("{", "").replace("}", "")
 
 

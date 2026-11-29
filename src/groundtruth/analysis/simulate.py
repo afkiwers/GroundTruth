@@ -283,8 +283,8 @@ class StackBuild:
         self.side_spread: dict[tuple[str, str], list[LidNode]] = {}
         self._plane: Optional[PlaneStack] = None
         # a layer with copper on both sides gets a sheet per face (peec.PlaneStack._faces [A93]) when
-        # analysis.plane_screening is on (BoardModel sets it on the models it builds; off unless asked: about 3.5x
-        # the board-wide solve time on a six-layer board); a DC model keeps one sheet per layer whatever it says
+        # analysis.plane_screening is on (BoardModel sets it on the models it builds; on unless the settings say off:
+        # about 1.1x the board-wide solve time on a six-layer board [A94]); a DC model keeps one sheet per layer whatever it says
         # (power.dc_board_build: at DC both faces are one conductor)
         self.screen = False
         # a through-hole pin whose solder does not reach its part's side: the layer its current enters the board on
@@ -2291,7 +2291,7 @@ POLES_EXACT_MAX = 2000         # a path's circuit up to this many unknowns gets 
 def cancel_doublets(poles, zeros) -> tuple[list, list, int]:
     """Poles and zeros without the pairs closer than DOUBLET of the pole's distance from the jω axis, |Re p|: such a
     doublet changes |H| by less than that fraction anywhere on the axis (|s − p| ≥ |Re p| there, so |(s − z)/(s − p)|
-    lies within 1 ± |z − p|/|Re p|), but writing it out doubles the transfer function's length (refboard's TLV6001
+    lies within 1 ± |z − p|/|Re p|), but writing it out doubles the transfer function's length (refboard's op-amp
     output: 451 Hz twice, 0.02 % apart: the R41 / C41 load its closed loop hardly sees). Audit round 7, AA-8: within
     DOUBLET of |p| instead, a pair of Q 2000 0.05 % apart was cancelled though it moves |H| by 7.7 dB near it.
     (poles, zeros, pairs removed)."""

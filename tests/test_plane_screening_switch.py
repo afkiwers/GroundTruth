@@ -1,5 +1,6 @@
 """The plane-screening switch (2026-11-05, the user: "make it switchable, default off ... a note in the help about the two
-ways ... an info icon that opens the help beside the switch"): `analysis.plane_screening` in the settings file, the
+ways ... an info icon that opens the help beside the switch"; on by default since 2026-11-29, when its cost had
+fallen to about 1.1x and the user said yes to turning it on): `analysis.plane_screening` in the settings file, the
 command line's --plane-screening, Preferences' "Plane screening" row, the help section both open, and the models the
 setting reaches. The physics of the face sheets is tests/test_plane_screening.py's."""
 from argparse import Namespace
@@ -20,12 +21,12 @@ def _cfg(**analysis):
     return config_from_data({"nets": [NET], "analysis": analysis})
 
 
-def test_it_is_off_unless_the_settings_say_on():
-    """Off when the file does not say (the face sheets cost about 3.5x the board-wide solve time), and true / false,
+def test_it_is_on_unless_the_settings_say_off():
+    """On when the file does not say (since 2026-11-29: the face sheets cost about 1.1x [A94]), and true / false,
     on / off and yes / no in any case, quoted or not, are read as they say: a quoted "off" is a string, and
     bool("off") would be true."""
-    assert _cfg().analysis.plane_screening is False
-    assert _cfg(plane_screening=None).analysis.plane_screening is False
+    assert _cfg().analysis.plane_screening is True
+    assert _cfg(plane_screening=None).analysis.plane_screening is True
     for v, want in ((True, True), (False, False), ("on", True), ("off", False), ("Off", False), ("YES", True),
                     ("no", False), ("true", True), ("false", False), (" on ", True)):
         assert _cfg(plane_screening=v).analysis.plane_screening is want, v
@@ -39,13 +40,13 @@ def test_a_value_that_is_not_on_or_off_is_reported():
 
 
 def test_a_new_settings_file_names_it_and_it_survives_a_round_trip(tmp_path):
-    """`init` writes it (false) so the file shows it is there; true is read back from the file."""
+    """`init` writes it (true, the default) so the file shows it is there; false is read back from the file."""
     board, sc, path = make(tmp_path, layer_change_board(0.8), "file")
     text = settings_path(path).read_text(encoding="utf-8")
-    assert "plane_screening: false" in text and sc.config.analysis.plane_screening is False
-    sc.doc["analysis"]["plane_screening"] = True
+    assert "plane_screening: true" in text and sc.config.analysis.plane_screening is True
+    sc.doc["analysis"]["plane_screening"] = False
     sc.save()
-    assert SettingsFile.load(settings_path(path)).config.analysis.plane_screening is True
+    assert SettingsFile.load(settings_path(path)).config.analysis.plane_screening is False
 
 
 def test_the_command_line_replaces_the_file_for_one_run():
@@ -90,7 +91,7 @@ def test_the_setting_reaches_the_models_the_route_and_its_ideal_reference_are_so
         assert st.screen is want
         assert st.plane.screen is want
     board, sc, _ = make(tmp_path, layer_change_board(0.8), "reach_default")
-    assert simulate.BoardModel(board, sc.config).build(bbox, layers, {"GND", "SIG"}, 0.5, False).screen is False
+    assert simulate.BoardModel(board, sc.config).build(bbox, layers, {"GND", "SIG"}, 0.5, False).screen is True
     assert simulate.StackBuild(layers[:1], [], {layers[0]: 0.0}, bbox, 0.5, {}).screen is False
 
 
@@ -105,8 +106,8 @@ def test_the_help_explains_the_two_ways_and_the_switch_opens_it():
     assert "screening" in dict(gt_help.GROUPS)["Under the hood"]
     assert '<a name="screening"></a>' in html
     section = html.split('<a name="screening"></a>')[1].split('<a name="server"></a>')[0]
-    for needle in ("analysis: plane_screening: true", "--plane-screening on", "Preferences", "(i)", "129 s",
-                   "155 s", "When to turn it on", "Leave it", "The two ways to set it"):
+    for needle in ("analysis: plane_screening: false", "--plane-screening off", "Preferences", "(i)", "129 s",
+                   "155 s", "On by default", "Turning it off", "The two ways to set it"):
         assert needle in section, needle
     row = html.split("<b>Plane screening</b>")[1].split("</tr>")[0]
     assert 'href="#screening"' in row and "analysis.plane_screening" in row and "--plane-screening" in row

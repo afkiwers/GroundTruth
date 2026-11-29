@@ -1,7 +1,7 @@
 # Plan: a generic small-signal model of op-amp circuits (any topology)
 
-Status: **steps 1-5 merged into `main`** (2026-10-21, 56fb575); **the step response** on branch `step-response` (the user: "let's do it now -> Step response"). Asked by the user, of refboard's ADC path (ZXCT1107 → R42 →
-TLV6001 follower → R41 / C41 → ADC): "Are we currently considering the Opamp circuit and it's amplification etc.
+Status: **steps 1-5 merged into `main`** (2026-10-21, 56fb575); **the step response** on branch `step-response` (the user: "let's do it now -> Step response"). Asked by the user, of refboard's ADC path (current-sense amplifier → R42 →
+op-amp follower → R41 / C41 → ADC): "Are we currently considering the Opamp circuit and it's amplification etc.
 If I were to build an active lowpass filter, would that simulate it as one?", then "yes plan it", "present the
 plan", and: **"I want a generic model that can calculate any circuit made from an OPA"**. Builds on `bode-sweep`
 (the signal paths' Bode sweeps, `simulate.bode_paths`, the full telegrapher line, the op-amp's closed-loop output
@@ -42,7 +42,7 @@ dual and quad parts. What decides a circuit's response is its parts and wiring a
   - `Gain` stays as an override: a part GroundTruth can't see inside (an instrumentation amplifier IC, a PGA)
     is still the gain block.
 - **Sources and loads**: the path's driver as its Thevenin source (`Source R/L/C`; a current output such as the
-  ZXCT1107: a large Source R), the receivers' load (`Load C/R`); other ICs' pins on the network open, or their
+  current-sense amplifier: a large Source R), the receivers' load (`Load C/R`); other ICs' pins on the network open, or their
   input capacitance where they are receivers.
 - **AC ground**: the reference nets, the supply rails (every net a decoupling capacitor joins to a reference net,
   and the nets detection already calls rails), reference voltages (a REF pin's net decoupled to ground).

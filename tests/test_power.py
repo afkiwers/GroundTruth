@@ -283,7 +283,7 @@ def test_a_ceramic_capacitor_at_its_dc_bias(tmp_path):
 
 
 def test_a_stage_fed_by_another_bucks_output_is_named_as_cascaded(tmp_path):
-    """refboard's LT3970 runs from the LM5008 buck's +12 V: its conducted note named surge-stopper FETs, when
+    """refboard's integrated buck regulator runs from the diode-buck regulator's +12 V: its conducted note named surge-stopper FETs, when
     the reason is the buck in between. feeding_stage finds the buck whose inductor feeds the rail."""
     from dataclasses import replace
     from groundtruth.analysis.power import feeding_stage
@@ -515,7 +515,7 @@ def test_detects_the_discrete_buck(tmp_path):
 
 
 def test_a_surge_stopper_fet_does_not_hide_the_input_connector(tmp_path):
-    """refboard: the surge stopper's FET Q45 sits between J42's V_SUPPLY and +VDC, and with its default
+    """refboard: the surge stopper's FET Q45 sits between J42's V_SUPPLY and +VBUS, and with its default
     'open' model no input connector was found. A gate-driven FET whose drain and source are on two supply nets
     (no ground, no inductor: not a switching FET) is a series pass switch: detection crosses it closed, names it,
     and suggests a short model for it, which is set only where the model is still 'open'."""
@@ -566,7 +566,7 @@ def test_a_stages_power_path_is_never_suggested_as_a_signal(tmp_path):
 
 
 def test_an_integrated_stage_takes_its_sw_pin_as_the_switch_node(tmp_path):
-    """The LT3970 (U47) on refboard has a V_OUT pin on the inductor's far side (+5V): the switch node is
+    """The integrated buck regulator (U47) on refboard has a V_OUT pin on the inductor's far side (+5V): the switch node is
     the net of its SW pin, not whichever of its inductor nets sorts first."""
     from groundtruth.analysis.power import switch_inductor
     g = hot_loop_board(20.0, sw_pin=True, out_pin=True)
@@ -793,7 +793,7 @@ def test_the_stages_dc_currents_add_up_on_one_board_model(tmp_path):
     is exactly twice one stage's total (all its paths' vectors added), every via carries twice its current, the
     input current is the sum; the current-density and via checks run on the total (net "all power stages") instead of
     each stage's own paths. The user: "the currents are not added together. So one plot shows 5.15 A the other says
-    1 A" (refboard's two bucks share J42, Q45, the +VDC pours and the ground)."""
+    1 A" (refboard's two bucks share J42, Q45, the +VBUS pours and the ground)."""
     from dataclasses import replace
     from groundtruth.analysis.power import COMBINED_NET, COMBINED_VIEW, dc_view
     board, sc, _ = make(tmp_path, discrete_buck_board(out_connector=True), "twins", nets=())
