@@ -445,7 +445,7 @@ def render_html(board: Board, issues: list[Issue], routes: list, mode: str, sett
                 progress: Optional[Callable[[str, float], None]] = None, max_vias: Optional[int] = None,
                 outlines: bool = False, names: bool = False, dc_combined=None, sharper: list = (),
                 dc_loads: list = (), pdn: list = (), si=None, capacitors: Optional[list] = None,
-                marks=None, return_colour: Optional[str] = None) -> str:
+                marks=None, return_colour: Optional[str] = None, run_notes: list = ()) -> str:
     """The report page. si: the signal-integrity figures (analysis/si.SiResult), their own part. capacitors: each
     capacitor with a DC-bias curve at its DC voltage (analysis/bias.CapBias; None: worked out here from the board
     and `config`, as the run did). converters: power-stage results (a motor bridge's legs are shown with their bridge);
@@ -607,7 +607,9 @@ def render_html(board: Board, issues: list[Issue], routes: list, mode: str, sett
     cover = ("<header class='cover'><div class='kicker'>Analysis report</div>"
              f"<h1>{e(title)}</h1><div class='board'>{e(board_name)}</div><dl class='meta'>"
              + "".join(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in cover_meta) + "</dl></header>")
-    warnings = "".join(f"<p class='note'>Board note: {e(w)}</p>" for w in board.warnings)
+    # the board's notes and the Simulate's own (SimulationResult.notes: DC bias, memory, all cores ...)
+    warnings = "".join(f"<p class='note'>Board note: {e(w)}</p>" for w in board.warnings) + "".join(
+        f"<p class='note'>Run note: {e(n)}</p>" for n in run_notes)
     if progress:
         progress("report: done", 1.0)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">

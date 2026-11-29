@@ -194,7 +194,8 @@ def keep_run(keep: dict, res, cfg, progress):
         text = formats.to_json(keep["path"], sort_issues(res.issues), res.routes,
                                {"mode": keep["mode"], "version": __version__}, res.converters, res.bridges,
                                list(getattr(res, "dc_loads", ())), list(getattr(res, "pdn", ())),
-                               capacitors=list(getattr(res, "cap_bias", ())))
+                               capacitors=list(getattr(res, "cap_bias", ())),
+                               run_notes=list(getattr(res, "notes", ())))
         return keep["history"].record(keep["board"], keep["settings"](), text, meta)
     except (OSError, HistoryError, ValueError) as e:
         return f"{type(e).__name__}: {e}"
@@ -1624,7 +1625,8 @@ class MainFrame(ConfigActions, wx.Frame):
             # views sharpened with "Sharper map": the report draws their finer maps (the user: "export the highest
             # resolution images available")
             sharper=[v for v in views if getattr(v, "sharper", None)],
-            dc_loads=[r for r in views if r.kind == "dcload"], pdn=[r for r in views if r.kind == "pdn"])
+            dc_loads=[r for r in views if r.kind == "dcload"], pdn=[r for r in views if r.kind == "pdn"],
+            run_notes=list(getattr(self, "_run_notes", ())))
 
     # ------------------------------------------------------------------ simulation history
     def _history_on(self) -> bool:
@@ -1651,6 +1653,29 @@ class MainFrame(ConfigActions, wx.Frame):
                 "settings": self.settings.frozen_text(), "what_if": what_if,
                 "edits": edit_texts(edits) if what_if else [], "t0": time.monotonic(),
                 "mode": "simulate (Tier 1 + Tier 2)" + (" with what-if edits" if what_if else "")}
+
+    def _notes_note(self, run_notes) -> str:
+        """The status line's mention of the Simulate's own notes ("" without). A click on the status bar shows them
+        whole (_show_run_notes); the bar takes no tooltip of its own (wxSTB_SHOW_TIPS asserts on one)."""
+        notes = list(run_notes or [])
+        bar = self.GetStatusBar()
+        if bar is not None and not getattr(self, "_notes_bound", False):
+            bar.Bind(wx.EVT_LEFT_DOWN, self._show_run_notes)
+            label = getattr(self, "status_label", None)     # the text is this child's: a click on it never reaches
+            if label is not None:                           # the bar (mouse events do not travel up)
+                label.Bind(wx.EVT_LEFT_DOWN, self._show_run_notes)
+            self._notes_bound = True
+        if not notes:
+            return ""
+        return f" · {len(notes)} note(s) on this run: click here to read (also in the report)"
+
+    def _show_run_notes(self, event):
+        """(GUI thread) A click on the status bar: the last Simulate's own notes in a message box, if it has any."""
+        event.Skip()
+        notes = list(getattr(self, "_run_notes", ()) or [])
+        if notes:
+            wx.MessageBox("\n\n".join("• " + n for n in notes), "Notes on this run", wx.OK | wx.ICON_INFORMATION,
+                          self)
 
     @staticmethod
     def _kept(kept) -> str:
@@ -1942,7 +1967,7 @@ class MainFrame(ConfigActions, wx.Frame):
                 else:
                     res.drop_models()
                 return (b, res.issues, res.routes + result_views(res, c), sim, c, res.solver, kept,
-                        getattr(res.checks, "si", None))
+                        getattr(res.checks, "si", None), list(getattr(res, "notes", ()) or []))
             from ..rules.checks import run_checks
             res = run_checks(b, c)
             return b, res.issues, [], None, c, None, None, res.si
@@ -2012,13 +2037,18 @@ class MainFrame(ConfigActions, wx.Frame):
             self.SetStatusText(f"the results shown are from an earlier Simulate: {why} since; Simulate again for "
                                "the current design")
 
-    def _done(self, board, issues, routes, sim, cfg=None, solver=None, kept=None, si=None, what_if: bool = False,
-              src: Optional[tuple] = None):
+    def _done(self, board, issues, routes, sim, cfg=None, solver=None, kept=None, si=None,
+              run_notes: Optional[list] = None, what_if: bool = False, src: Optional[tuple] = None):
         """Show a run: the issues, the signal-integrity figures on their tab (si), and for a Simulate the Results tab
         with its views, the fix advisor's design changes, and the run selected on the History tab (its report page
-        written in the background). src: (board fingerprint, settings_key) the run was of (_stale_reason)."""
+        written in the background). src: (board fingerprint, settings_key) the run was of (_stale_reason). run_notes:
+        a Simulate's own notes (SimulationResult.notes; None for Run checks)."""
         if sim is not None:
             self._last_sim = sim
+        if run_notes is not None:
+            # the Simulate's own notes (DC bias, memory, all cores ...): the status line counts them, a click on it
+            # and the report show them (none of the views is about the whole run)
+            self._run_notes = list(run_notes)
         if routes:
             self._settle_timer.Start(SETTLE_POLL_MS)    # the replaced results' garbage, once the user is idle
             self._shown_at = time.time()
@@ -2034,7 +2064,8 @@ class MainFrame(ConfigActions, wx.Frame):
             self.si.show_results(si)
         n = {s: sum(1 for i in issues if i.severity == s and not i.waived) for s in ("error", "warning", "info")}
         self.SetStatusText(f"{n['error']} error(s), {n['warning']} warning(s), {n['info']} info"
-                           + (" — with what-if edits" if what_if else "") + solver_note(solver) + self._kept(kept))
+                           + (" — with what-if edits" if what_if else "") + solver_note(solver) + self._kept(kept)
+                           + self._notes_note(run_notes))
         if routes:
             self.notebook.SetSelection(self.notebook.FindPage(self.results_panel))
             self.results_panel.set_rules(self.settings.config.rules if self.settings else None,
@@ -2870,7 +2901,7 @@ class MainFrame(ConfigActions, wx.Frame):
             return ("simulate", inputs["board"], res.issues, res.routes + result_views(res, inputs["cfg"]), None,
                     inputs["cfg"],
                     res.solver, kept, inputs.get("what_if", False), getattr(getattr(res, "checks", None), "si", None),
-                    src)
+                    src, list(getattr(res, "notes", ()) or []))
 
         def done(r):
             """Show it; the job becomes a past job (its files deleted, its line kept in Past jobs)."""
@@ -2879,7 +2910,7 @@ class MainFrame(ConfigActions, wx.Frame):
             if r[0] == "suggest":
                 self._suggest_done(r[1], r[2], src=r[3])
             else:
-                self._done(*r[1:8], si=r[9], what_if=r[8], src=r[10])
+                self._done(*r[1:8], si=r[9], what_if=r[8], src=r[10], run_notes=r[11])
         self._start(f"showing the result of job {jid}…", work, done, what="show the compute server's result")
 
     def on_cancel_job(self, jid: str):
