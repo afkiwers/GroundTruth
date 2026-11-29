@@ -91,7 +91,8 @@ GRID_CHECK_F = 1e9          # above this, a peak's height stays uncertain by abo
 GRID_ABOVE_DB = 2.0         # (refboard's worst margin at 1-1.5 GHz: 4x / 8x / 16x +14.1 / +17.6 / +15.8 dB)
 RASTER_MM = 0.15            # copper is sampled at this pitch or finer, so thin webs between antipads conduct
 F_REF_MIN = 1e6             # loop L, the ideal reference and the board-wide offset at max(f0, this): inductive regime
-LINE_CUT_TRACKS = 3         # _line_of tries the cut on this many of a stretch's longest tracks before the closed forms
+LINE_CUTS = 3               # _line_of takes the median Z0 of this many clean cuts along a stretch [A137]
+LINE_CUT_TRACKS = 3        # _line_of tries the cut on this many of a stretch's longest tracks before the closed forms
 MAX_THREADS = 4           # "auto" thread count: physical cores, at most this (memory: ~300 MB per board-wide solve)
 ALL_CORES_K = 4             # "Use all cores": at most this many frequencies per run and refinement round
 
@@ -1540,9 +1541,9 @@ def _line_of(board: Board, segments: list, ref_layer: str, cache=None) -> tuple[
     """(Z0, εeff) of a stretch of route: its longest layer, the median track width there.
 
     With `cache` (line_cache: what Run checks' signal-integrity checks solve): the 2D field solver on the board's own
-    cut across the stretch's longest track, at its middle (the copper of every net in the cut, the stackup's
-    dielectrics and solder mask; within 0.2 % of exact, tests/test_xsection.py), else a quarter from either end, else
-    the same on the next longest tracks (LINE_CUT_TRACKS). Where no clean cut exists at any of them (the track
+    cuts across the stretch's longest track, at its middle and a quarter from either end (the copper of every net in
+    the cut, the stackup's dielectrics and solder mask; within 0.2 % of exact, tests/test_xsection.py), then the
+    next longest tracks (LINE_CUT_TRACKS), until LINE_CUTS cuts are clean: their median [A137]. Where no clean cut exists at any of them (the track
     widens into a pad or a pour there, no reference copper in the cut) and without a cache, the closed forms
     below. (Before 2026-10-18 the closed forms always: ~10 % high on very asymmetric inner layers, a few per cent on
     outer layers for the solder mask they leave out; VALIDATION_AUDIT.md ISSUE-5.)"""
@@ -1558,6 +1559,9 @@ def _line_of(board: Board, segments: list, ref_layer: str, cache=None) -> tuple[
         # (a pad, a via or a pour's edge in it) where one a little further along is clean. On refboard,
         # Net-(U41--) (1.8 mm of track) had no cut at its longest track's middle and 43.8 ohm at three quarters
         # (2026-10-18; before, the closed forms took over at the first failed cut)
+        # LINE_CUTS clean cuts and their median Z0 [A137]: one cut that lands on a slot, a gap or a neck in the
+        # reference read that spot's Z0 as the whole line's (221 ohm over a slot where the line is ~135 ohm elsewhere)
+        got_all = []
         for s in sorted(tracks, key=lambda x: -x.length)[:LINE_CUT_TRACKS]:
             (ax, ay), (bx, by) = s.start, s.end
             n = math.hypot(bx - ax, by - ay)
@@ -1565,7 +1569,21 @@ def _line_of(board: Board, segments: list, ref_layer: str, cache=None) -> tuple[
                 got = cache.solve_at((ax + t * (bx - ax), ay + t * (by - ay)), ((bx - ax) / n, (by - ay) / n), layer,
                                      [s.net], s.width)
                 if got is not None and got[0].z0() > 0:
-                    return float(got[0].z0()), float(got[0].eeff())
+                    got_all.append((float(got[0].z0()), float(got[0].eeff()), t == 0.5 and not got_all))
+                if len(got_all) >= LINE_CUTS:
+                    break
+            if len(got_all) >= LINE_CUTS:
+                break
+        if len(got_all) == 2:
+            # two clean cuts have no median: the longest track's middle if it is one (the old single cut; the lower
+            # of the two was a cut beside a pad or a corner on a 1 mm piece), else their mean
+            mid = [g for g in got_all if g[2]]
+            if mid:
+                return mid[0][0], mid[0][1]
+            return 0.5 * (got_all[0][0] + got_all[1][0]), 0.5 * (got_all[0][1] + got_all[1][1])
+        if got_all:
+            z, e, _ = sorted(got_all)[(len(got_all) - 1) // 2]   # one cut: itself; three: their median
+            return z, e
     st = board.stackup
     neigh = st.neighbours(layer)
     t = st.layer(layer).thickness if st.layer(layer) else 0.035
