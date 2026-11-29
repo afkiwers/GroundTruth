@@ -420,12 +420,21 @@ def test_a_job_process_ends_when_its_server_is_gone(tmp_path, monkeypatch):
               f"print(p.pid, flush=True)\n"
               f"import time; time.sleep(8)\n")      # the 'server' lives while its job starts, then is gone
     out = subprocess.run([sys.executable, "-c", parent], capture_output=True, text=True, timeout=60)
-    launcher = psutil.Process(int(out.stdout.split()[0]))
-    tree = [launcher] + launcher.children(recursive=True)
+    try:
+        launcher = psutil.Process(int(out.stdout.split()[0]))
+        tree = [launcher] + launcher.children(recursive=True)
+    except psutil.NoSuchProcess:        # it had already ended by the time we looked: what the test wants
+        tree = []
+    def alive(p) -> bool:
+        """Still running and not a zombie (a process that ends between the two questions is not alive)."""
+        try:
+            return p.is_running() and p.status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
     deadline = time.time() + 30
-    while any(p.is_running() and p.status() != psutil.STATUS_ZOMBIE for p in tree) and time.time() < deadline:
+    while any(alive(p) for p in tree) and time.time() < deadline:
         time.sleep(0.5)
-    assert not any(p.is_running() for p in tree), "the job process outlived its server"
+    assert not any(alive(p) for p in tree), "the job process outlived its server"
     assert not (tmp_path / "out.pickle").exists()
 
 
