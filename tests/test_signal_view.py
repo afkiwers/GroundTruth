@@ -180,3 +180,17 @@ def test_the_return_under_the_route_finds_a_slot(tmp_path):
     assert ru["low"] and ru["share"] < 0.1 and 14.0 < ru["s_mm"] < 16.0
     assert ru_of("two_h", microstrip_board(slot=(19.5, 7.0, 20.5, 21)))["low"]
     assert not ru_of("near", microstrip_board(slot=(19.5, 8.0, 20.5, 21)))["low"]
+
+def test_a_slot_under_the_lines_middle_does_not_set_its_z0(tmp_path):
+    """[A137] A one-sided slot in the plane under the middle of the trace: the cut there reads the slot's Z0 (over
+    200 ohm), the line is ~135 ohm along the rest; the median of three cuts reads the line, within 5 % of the plain
+    board's."""
+    from boardgen import microstrip_board
+    from conftest import make
+    from groundtruth.analysis.simulate import simulate
+    z = {}
+    for name, kw in (("plain", {}), ("slot", {"slot": (19.5, 5.0, 20.5, 21)})):
+        (tmp_path / name).mkdir()
+        board, sc, _ = make(tmp_path / name, microstrip_board(**kw), name)
+        z[name] = simulate(board, sc.config).routes[0].z0
+    assert z["slot"] == pytest.approx(z["plain"], rel=0.05)
