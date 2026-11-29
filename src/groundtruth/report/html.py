@@ -859,7 +859,12 @@ def _net(board, rr, issues, warn, figs, view3d) -> str:
         m = rr.worst["margin_db"]
         cards.append(_kpi("Worst margin", f"{m:+.1f} dB",
                           f"{rr.worst['e_dbuv']:.1f} dBµV/m @ {rr.worst['f'] / 1e6:.4g} MHz", _margin_cls(m, warn)))
-    cards.append(_kpi("Line", f"{rr.z0:.0f} Ω", f"series +{rr.series_ohms:g} Ω" if rr.series_ohms else "Z0"))
+    ln = getattr(rr, "line", None)
+    if ln and ln.get("z0_min") is not None:     # the line's delay and whether it is long for the edge [A134]
+        cards.append(_kpi("Line", f"{rr.z0:.0f} Ω", f"{ln['length_mm']:.0f} mm, {ln['t_d'] * 1e12:.0f} ps, "
+                          + ("long for the edge" if ln["long"] else "short for the edge")))
+    else:
+        cards.append(_kpi("Line", f"{rr.z0:.0f} Ω", f"series +{rr.series_ohms:g} Ω" if rr.series_ohms else "Z0"))
     if rr.resonance:
         r = rr.resonance
         cards.append(_kpi("Plane resonance", f"{r['rise_db']:+.1f} dB",

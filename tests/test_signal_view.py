@@ -78,3 +78,45 @@ def test_a_long_line_rings_by_reflection_and_the_advice_says_so(tmp_path):
     assert m["overshoot_pct"] == pytest.approx(89.5, abs=3.0)
     msg = next(i.message for i in res.issues if i.check == "signal_overshoot")
     assert "by reflection" in msg and "About 110 Ω more in series at the driver" in msg
+
+
+def test_a_long_lines_properties_are_the_textbook_ones(tmp_path):
+    """[A134] The 190 mm microstrip: one-way delay = length·√εeff/c, long for a 0.2 ns edge (t_d > t_r/6), Γ at a
+    25 Ω driver = (25 − Z0)/(25 + Z0), +1 at a 5 pF receiver; the same net with a 10 ns edge is short."""
+    from boardgen import microstrip_board
+    from conftest import make
+    from groundtruth.analysis.simulate import LIGHT_C, simulate
+    from groundtruth.config.settings import NetSpec
+    for t_r, long in ((0.2e-9, True), (10e-9, False)):
+        (tmp_path / str(long)).mkdir()
+        board, sc, _ = make(tmp_path / str(long), microstrip_board(size=(200.0, 20.0)), "ll",
+                            nets=(NetSpec("SIG", "U1.1", ["U2.1"], 20e6, t_r),))
+        ln = simulate(board, sc.config).routes[0].line
+        assert ln["length_mm"] == pytest.approx(190.0, abs=1.0)
+        assert ln["t_d"] == pytest.approx(ln["length_mm"] * 1e-3 * math.sqrt(ln["eeff"]) / LIGHT_C, rel=1e-6)
+        assert ln["long"] is long
+        z0 = ln["z0_min"]
+        assert ln["gamma_source"] == pytest.approx((25 - z0) / (25 + z0)) and ln["gamma_load"] == 1.0
+
+
+def test_the_line_is_the_receivers_segment_with_its_series_r_and_termination():
+    """[A134] The termination example's path: driver → R1 (33 Ω, 9.5 mm in) → L1 → C1 → R9 50 Ω to GND at the
+    receiver. Two lines, split at L1 only (1 µH: ~2 kΩ at the 1 ns edge's knee, 350 MHz; C1's 100 nF is a short there,
+    a coupling capacitor does not split a line); R1 is electrically at the driver for its 1 ns edge (54 ps of delay
+    < t_r/10); the receiver's line starts behind L1 (no driver Γ) and R9 terminates it: Γ = (50 − Z0)/(50 + Z0)."""
+    from pathlib import Path
+    from groundtruth.adapters.file_source import load_board
+    from groundtruth.analysis.simulate import line_segments, simulate
+    from groundtruth.config.settings import SettingsFile
+    root = Path(__file__).resolve().parents[1] / "examples" / "termination"
+    res = simulate(load_board(str(root / "termination.kicad_pcb")),
+                   SettingsFile.load(root / "groundtruth" / "termination.groundtruth.yaml").config)
+    r = res.routes[0]
+    cfg = SettingsFile.load(root / "groundtruth" / "termination.groundtruth.yaml").config
+    segs = line_segments(r, 1e-9, cfg)
+    assert [(x["from"], x["to"]) for x in segs] == [("driver", "L1"), ("L1", "receiver")]
+    assert [e["ref"] for e in segs[0]["series_r"]] == ["R1"] and [e["ref"] for e in segs[-1]["end_r"]] == ["R9"]
+    ln = r.line
+    assert ln["from"] == "L1" and ln["gamma_source"] is None and ln["load_ohms"] == pytest.approx(50.0)
+    z = ln["z0_max"]
+    assert ln["gamma_load"] == pytest.approx((50 - z) / (50 + z))

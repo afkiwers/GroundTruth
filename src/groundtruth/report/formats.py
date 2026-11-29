@@ -611,6 +611,14 @@ def to_text(issues: list[Issue], routes: list = (), warnings: list[str] = (), co
                 continue
             lines.append(f"    transfer: {t['name']} ({'→'.join(t['layers'])}) carries {amount} "
                          f"the signal current, {t['distance_mm']:.1f} mm from the route")
+        if getattr(rr, "line", None) and rr.line.get("z0_min") is not None:
+            ln = rr.line
+            gs = f", Γ {ln['gamma_source']:+.2f} at the driver" if ln["gamma_source"] is not None else ""
+            where = "" if ln["from"] == "driver" else f" after {ln['from']}"
+            lines.append(f"    line{where}: {ln['length_mm']:.0f} mm, Z0 {ln['z0_min']:.0f}-{ln['z0_max']:.0f} Ω, εeff "
+                         f"{ln['eeff']:.2f}, delay {ln['t_d'] * 1e12:.0f} ps, "
+                         + (f"long for the edge{gs}, {ln['gamma_load']:+.2f} at the receiver" if ln["long"]
+                            else "short for the edge"))
         for x in getattr(rr, "edges", ()) or ():
             lines.append(f"    at the receiver: {edge_line(x)}")
         for n in rr.notes:

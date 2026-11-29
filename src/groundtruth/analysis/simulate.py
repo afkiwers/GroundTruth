@@ -145,6 +145,9 @@ class RouteResult:
     # the receivers' answer to the driver's real edge, in volts (transfer.edge_response): one per receiver
     # response, {"name", "t", "v", "metrics", "t_r", "swing", "low"} [A132]
     edges: list = field(default_factory=list)
+    # the line the signal travels (line_properties): Z0 range, εeff, delay, electrical length against the edge,
+    # the reflection coefficients at the driver and at the receiver [A134]
+    line: Optional[dict] = None
     limit_name: str = ""                      # the radiated limit the emissions are judged against, in words
     limit_spec: object = None                 # and that limit itself (a CISPR 32 class, or emi.RadiatedLimit): the plot
     worst: Optional[dict] = None
@@ -3110,14 +3113,110 @@ DAMPED_ZETA = 0.6            # the damping a fix aims at: ~10 % overshoot for a 
 
 
 def line_delay(res) -> float:
-    """The one-way delay (s) of the line the driver sees: Σ length·√εeff / c over the path's line stretches from the
-    driver up to its first part (RouteResult.path elements; a series part ends the line a reflection rings on)."""
-    t = 0.0
+    """The one-way delay (s) of the line the driver sees: its segment (line_segments: up to the first op-amp or
+    non-resistive series part, a series resistor included), Σ length·√εeff / c; 0 when the path has none."""
+    segs = line_segments(res, 0.0)
+    return segs[0]["t_d"] if segs and segs[0]["from"] == "driver" else 0.0
+
+
+RESISTIVE = ("resistor", "short")      # series parts that do not break a line into segments (a series R, a 0R)
+NEAR_END = 0.15                         # a series R or a shunt R within this share of a segment's delay of its end
+
+
+def line_segments(res, edge: float = 0.0, config=None) -> list[dict]:
+    """The path split into the lines a reflection can ring on (RouteResult.path elements) [A134]: at each op-amp and
+    each series part that is not a resistor or a short (an inductor, a ferrite, a capacitor isolates the lines on its
+    two sides at a fast edge). Each segment: its line stretches' length, delay and Z0s, what starts and ends it
+    ("driver", "receiver", or a part's reference), the series resistors within NEAR_END of its start and the shunt
+    resistors within NEAR_END of its end (or, whichever is more, within edge/10 of delay of it: electrically at the end
+    for an edge of `edge` seconds)."""
+    out, cur, begin = [], [], "driver"
+    f_knee = 0.35 / edge if edge > 0 else 0.0     # the edge's knee frequency [Johnson 1993]
+
+    def isolates(e) -> bool:
+        """A series part that splits the line: an op-amp; a part other than a resistor or a short whose impedance at
+        the edge's knee is more than the line's Z0 (a 1 µH inductor, a ferrite), not a coupling capacitor that is
+        a short for the edge (100 nF: a few ohms at GHz). Without the part's model or the edge: every non-resistive
+        part splits."""
+        if e.get("kind") == "amp":
+            return True
+        if e.get("kind") != "part" or e.get("model") in RESISTIVE:
+            return False
+        m = config.model_for(e["ref"]) if config is not None and e.get("ref") else None
+        if m is None or not f_knee:
+            return True
+        z = m.impedance(f_knee)
+        z0 = next((x.get("z0") for x in reversed(cur) if x.get("kind") == "line" and x.get("z0")), 50.0)
+        return z is None or abs(z) > z0
+
+    def close(end):
+        """The segment so far, ended by `end`."""
+        lines = [e for e in cur if e.get("kind") == "line"]
+        if lines:
+            out.append({"from": begin, "to": end, "elements": list(cur), "lines": lines})
     for e in (res.path or {}).get("elements", ()):
-        if e.get("kind") != "line":
-            break
-        t += e["length_mm"] * 1e-3 * math.sqrt(max(e.get("eeff") or 1.0, 1.0)) / LIGHT_C
-    return t
+        if isolates(e):
+            close(e.get("ref") or "an op-amp")
+            cur, begin = [], e.get("ref") or "an op-amp"
+            continue
+        cur.append(e)
+    close("receiver")
+    for seg in out:
+        delay, at = 0.0, []
+        for e in seg["elements"]:
+            if e.get("kind") == "line":
+                delay += e["length_mm"] * 1e-3 * math.sqrt(max(e.get("eeff") or 1.0, 1.0)) / LIGHT_C
+            at.append(delay)
+        total = max(delay, 1e-18)
+        near = max(NEAR_END * total, edge / 10)
+        seg["t_d"] = delay
+        seg["length_mm"] = sum(e["length_mm"] for e in seg["lines"])
+        seg["eeff"] = sum(e["length_mm"] * (e.get("eeff") or 1.0) for e in seg["lines"]) / max(seg["length_mm"], 1e-9)
+        seg["z0s"] = [e["z0"] for e in seg["lines"] if e.get("z0")]
+        seg["series_r"] = [e for e, d in zip(seg["elements"], at)
+                           if e.get("kind") == "part" and e.get("model") in RESISTIVE and d <= near
+                           and e.get("z_ohm") is not None]
+        seg["mid_r"] = [e for e, d in zip(seg["elements"], at)        # a series R further along: it damps, too
+                        if e.get("kind") == "part" and e.get("model") in ("resistor",) and d > near]
+        seg["end_r"] = [e for e, d in zip(seg["elements"], at)
+                        if e.get("kind") == "shunt" and e.get("model") in ("resistor",) and d >= total - near
+                        and e.get("z_ohm")]
+    return out
+
+
+def line_properties(res, spec, config) -> Optional[dict]:
+    """The line the receiver hangs on (line_segments' last segment) [A134]: its length, Z0's range and length-weighted
+    εeff, its one-way delay t_d = Σ length·√εeff / c, whether it is electrically long for the edge (t_d > t_r / 6
+    [Johnson 1993]: a transmission line, its ends' match matters), and the reflection coefficients
+    Γ = (R − Z0)/(R + Z0) at its driver end (the driver's resistance and the series resistors near it; None when the
+    segment starts behind an inductor, a capacitor or an op-amp, which the tile names) and at the receiver (the
+    termination: load_ohms in parallel with the shunt resistors near the receiver; else +1, an input capacitance
+    reflecting a fast edge as an open end). The whole path's delay and its segments are kept too."""
+    edge = min(spec.rise_time, spec.fall_time or spec.rise_time)
+    segs = line_segments(res, edge, config)
+    if not segs:
+        return None
+    seg = segs[-1]
+    a = config.analysis
+    z_first = seg["lines"][0].get("z0") or 0.0
+    z_last = seg["lines"][-1].get("z0") or 0.0
+    r_src = None
+    if seg["from"] == "driver":
+        r_src = (spec.driver_ohms if spec.driver_ohms is not None else a.driver_ohms) + sum(
+            e["z_ohm"] for e in seg["series_r"])
+    r_load = None
+    if seg["to"] == "receiver":
+        for r in ([spec.load_ohms] if spec.load_ohms else []) + [e["z_ohm"] for e in seg["end_r"]]:
+            r_load = r if r_load is None else r_load * r / (r_load + r)
+    gs = (r_src - z_first) / (r_src + z_first) if r_src is not None and z_first else None
+    gl = (r_load - z_last) / (r_load + z_last) if r_load and z_last else 1.0
+    return {"length_mm": seg["length_mm"], "z0_min": min(seg["z0s"]) if seg["z0s"] else None,
+            "z0_max": max(seg["z0s"]) if seg["z0s"] else None, "eeff": seg["eeff"], "t_d": seg["t_d"],
+            "long": seg["t_d"] > edge / 6, "edge": edge, "from": seg["from"], "r_source": r_src,
+            "series": [e["ref"] for e in seg["series_r"]], "series_further": [e["ref"] for e in seg["mid_r"]],
+            "gamma_source": gs, "gamma_load": gl,
+            "load_ohms": r_load, "terminations": [e["ref"] for e in seg["end_r"]],
+            "t_d_path": sum(x["t_d"] for x in segs), "segments": len(segs)}
 
 
 def ringing_period(e: dict) -> float:
@@ -3140,7 +3239,7 @@ def ringing_period(e: dict) -> float:
 
 def overshoot_text(res, e: dict, spec, a) -> str:
     """A signal_overshoot issue's message: the receiver's overshoot with the driver's real edge, and what damps it
-    [A133]. A line electrically long for the edge (2·t_d > t_r / 2 [Johnson 1993], t_d its delay from the driver to the
+    [A133]. A line electrically long for the edge (t_d > t_r / 6 [Johnson 1993], t_d its delay from the driver to the
     first part) that rings at its round trip (a period within 2-8 t_d) rings by reflection: a series resistance at
     the driver of Z0 in all (Z0 less the driver's and the series parts' already there) matches it. Otherwise it rings
     as a lumped LC: its damping ζ, read from the overshoot p (ζ = −ln p / √(π² + ln² p) [Ogata 2010]), grows in
@@ -3159,13 +3258,13 @@ def overshoot_text(res, e: dict, spec, a) -> str:
     r_now = r_drv + (res.series_ohms or 0.0)
     t_d = line_delay(res)
     period = ringing_period(e)
-    if t_d > 0 and 2 * t_d > e["t_r"] / 2 and res.z0 and 2 * t_d <= period <= 8 * t_d:
+    if t_d > 0 and t_d > e["t_r"] / 6 and res.z0 and 2 * t_d <= period <= 8 * t_d:
         r_add = res.z0 - r_now
         fix = (f"about {r_add:.0f} Ω more in series at the driver (Z0 {res.z0:.0f} Ω in all; now {r_now:.0f} Ω)"
                if r_add > 1 else f"the series resistance is already Z0 ({r_now:.0f} Ω): a termination at the "
                "receiver instead")
-        return (head + f"; the line is electrically long for the edge (2·t_d {format_si(float(f'{2 * t_d:.3g}'), 's')}"
-                f" > t_r/2) and rings at its round trip: by reflection. {fix[0].upper() + fix[1:]} matches it")
+        return (head + f"; the line is electrically long for the edge (t_d {format_si(float(f'{t_d:.3g}'), 's')}"
+                f" > t_r/6) and rings at its round trip: by reflection. {fix[0].upper() + fix[1:]} matches it")
     if 0 < p < 1:
         zeta = -math.log(p) / math.sqrt(math.pi ** 2 + math.log(p) ** 2)
         r_new = r_now * DAMPED_ZETA / zeta
@@ -3255,6 +3354,7 @@ def finish_route(model: BoardModel, setup: RouteSetup) -> RouteResult:
     if setup.response_fn is not None:
         res.responses = path_responses(setup, res.net, model)
         res.edges = receiver_edges(res.responses, setup.spec, res.path)
+    res.line = line_properties(res, setup.spec, model.config)
 
     # Plane resonance: strongest rise of the loop moment over its low-frequency value
     if setup.cavity is not None and len(fs) > 1:

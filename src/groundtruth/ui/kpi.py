@@ -362,8 +362,47 @@ def _route(rr, rules) -> list[Kpi]:
         m = rr.worst["margin_db"]
         out.append(("radiated margin", f"{m:+.1f} dB", f"@ {rr.worst['f'] / 1e6:.4g} MHz",
                     _margin_status(m, warn_db), "worst harmonic against the radiated limit (negative: over)"))
+    out += _line_tiles(rr)
     out += _receiver_tiles(rr, rules)
     return out
+
+
+def _line_tiles(rr) -> list[Kpi]:
+    """A signal route's line (RouteResult.line [A134]): the line the receiver hangs on (behind the path's last
+    op-amp or inductor / capacitor, if any): its Z0, delay, and whether it is a transmission line for the edge
+    (then the match at its ends: Γ at the driver and at the receiver)."""
+    from ..components.values import format_si
+    ln = getattr(rr, "line", None)
+    if not ln or ln.get("z0_min") is None:
+        return []
+    z = (f"{ln['z0_min']:.0f} Ω" if ln["z0_max"] - ln["z0_min"] < 2 else f"{ln['z0_min']:.0f}-{ln['z0_max']:.0f} Ω")
+
+    def t(x):
+        """A time in words, 3 digits."""
+        return format_si(float(f"{x:.3g}"), "s")
+    where = "" if ln["from"] == "driver" else f" after {ln['from']}"
+    gs, gl = ln["gamma_source"], ln["gamma_load"]
+    if ln["long"]:
+        ends = (f"Γ {gs:+.2f} at the driver, " if gs is not None else f"from {ln['from']}, ") + f"{gl:+.2f} at the receiver"
+        sub = f"{ln['length_mm']:.0f} mm{where}, {t(ln['t_d'])}: long for the edge; {ends}"
+        # amber when both ends reflect and the simulated edge does ring (a series R further along may damp it)
+        rings = max(((e["metrics"].get("overshoot_pct") or 0.0) for e in (getattr(rr, "edges", None) or [])),
+                    default=100.0) > 10.0
+        st = "warn" if (gs is None or abs(gs) > 0.33) and gl > 0.33 and rings else "ok"
+    else:
+        sub, st = f"{ln['length_mm']:.0f} mm{where}, {t(ln['t_d'])}: short for the edge (lumped)", "ok"
+    src = (f"the driver's end {ln['r_source']:.0f} Ω (driver" + (f" and {', '.join(ln['series'])}" if ln["series"]
+                                                                 else "") + ")") if ln["r_source"] is not None else         f"it starts behind {ln['from']}, which isolates it from the driver at a fast edge"
+    tip = (f"the line the receiver hangs on: {ln['length_mm']:.0f} mm{where}, Z0 {z}, εeff {ln['eeff']:.2f}, one-way "
+           f"delay {t(ln['t_d'])} (the whole path {t(ln['t_d_path'])}, {ln['segments']} line(s) between op-amps and "
+           f"series L / C). Longer than a sixth of the edge ({t(ln['edge'])}) it is a transmission line: reflecting "
+           "at both ends it rings; matching one end stops it (a series resistor at the driver making it Z0, or a "
+           f"termination at the receiver). Here {src}"
+           + (f"; {', '.join(ln['series_further'])} further along the line damps it too" if ln.get("series_further")
+              else "") + "; the receiver "
+           + (f"terminated with {ln['load_ohms']:.0f} Ω ({', '.join(ln['terminations']) or 'load_ohms'})"
+              if ln["load_ohms"] else "an input capacitance (an open end for a fast edge)"))
+    return [("line", f"Z0 {z}", sub, st, tip)]
 
 
 def _receiver_tiles(rr, rules) -> list[Kpi]:

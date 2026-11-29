@@ -14,12 +14,20 @@ A class II ceramic (X7R, X5R …) loses capacitance as the DC voltage across it 
 
 ## A signal at its receiver
 
+**The line.** Each signal path's tile and report give its line (`line` in the JSON, [A134]): length, Z0 (a range
+over its stretches), εeff, the one-way delay, and whether it is long for the edge (t_d > t_r/6: a transmission
+line) with the reflection coefficient at the driver and at the receiver. It is the line the receiver hangs on:
+a series inductor, ferrite or capacitor, or an op-amp, starts a new one; series resistors near the driver count
+at its end, shunt resistors near the receiver as its termination. The 190 mm test line: Z0 135 Ω, t_d 1.09
+ns, Γ −0.69 at a 25 Ω driver and +1 at a 5 pF receiver: it rings until one end is matched.
+
 Simulate shows each signal path's receivers with the driver's real edge: the path's step response ramped over the
 net's `rise_time` and scaled to its swing (`amplitude_v` above `offset_v`), in volts (`transfer.edge_response`,
 [A132]): the overshoot, the 10-90 % rise against the driver's and the settling time, in the view's tile and plot,
 the report and the JSON (`edges`). Op-amps on known supplies are held within them; one whose supply is not known
 leaves the edge linear, marked "unlimited". Over `rules.signal_overshoot_pct` (10 %) the warning `signal_overshoot`
-names the damping it needs [A133]: Z0 − R_driver at the driver on a line long for the edge (2·t_d > t_r/2), else
+names the damping it needs [A133]: Z0 − R_driver at the driver on a line long for the edge (t_d > t_r/6) that
+rings at its round trip, else
 the total series resistance that brings the LC's damping to 0.6. On the example `series_path` (1 µH in the path,
 5 pF at the receiver, 58 Ω of driver and series resistance): +80 % (5.9 V on a 3.3 V swing), ringing at 66 MHz,
 settling in 132 ns; the advice ≈ 490 Ω in series in all (R_total·0.6/ζ; about 2·0.6·√(L/C) with the path's own capacitance, the 5 pF and the line's). A `fall_time` other than `rise_time` is judged too (the falling edge mirrored: its overshoot below the low level).

@@ -1459,6 +1459,12 @@ bar in the middle of each plot that waits; it goes when the picture arrives.</p>
   same. <b>Click a grey or green bar</b> (opened from KiCad) to show that via or part in KiCad: selected, the view
   zoomed to it (as the Issues tab's <b>Zoom to it</b> and <b>Highlight its net</b> say); hovering over a bar names
   it. Where a green bar is drawn over a grey one, the click takes the green one.</li>
+<li><b>line</b> (a signal path's tile): Z0 of its tracks (a range when they differ), the one-way delay from driver
+  to receiver, and whether the line is <i>long for the edge</i> (its delay longer than a sixth of the rise time: a
+  transmission line, whose ends' match matters) or short (lumped); for a long one the reflection coefficient at the
+  driver (its resistance and the series resistors near it) and at the receiver (a termination resistor near it,
+  else +1: an input capacitance, an open end). It is the line the receiver hangs on: a series inductor, ferrite or
+  capacitor, or an op-amp, starts a new one (the tile says "after C1"). Amber when both ends reflect: it will ring until one end is matched [A134].</li>
 <li><b>At the receiver</b> (a signal path's view, above the spectrum): the driver's real edge at each receiver
   in volts against time: the path's step response ramped over the net's rise time and scaled to its swing, the
   driver's own ramp dashed grey, its low and high levels dotted. The tile <b>at the receiver</b> gives the worst
