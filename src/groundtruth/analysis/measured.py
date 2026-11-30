@@ -470,7 +470,10 @@ def analyse_capture(cap: Capture, scope_bw: Optional[float] = None, adc_rate: Op
         ln["origin"] = line_origin(ln["f"], adc_rate, base_lines, df)
     out["lines"], out["spectrum"] = lines, (f, db)
     out["coarse"] = dt > COARSE_DT * 1.01             # a 2 ns record is not coarse (float rounding)
-    if np.median(x[: max(len(x) // 10, 1)]) - np.median(x[-max(len(x) // 10, 1):]) > 4 * EVENT_SIGMA * max(sigma, 1e-12)             or np.median(x[-max(len(x) // 10, 1):]) - np.median(x[: max(len(x) // 10, 1)]) > 4 * EVENT_SIGMA * max(sigma, 1e-12):
+    # a level step (a load step, a sag): the first and last tenth of the record sit at different levels
+    tenth = max(len(x) // 10, 1)
+    out["level_step"] = abs(float(np.median(x[:tenth]) - np.median(x[-tenth:]))) > 4 * EVENT_SIGMA * max(sigma, 1e-12)
+    if out["level_step"]:
         out["notes"].append("the level differs between the record's start and end (a load step or a sag): the noise and "
                             "the events are read around one median, so a step shows as an event and widens the noise")
     if out["coarse"] and evs:
@@ -478,7 +481,8 @@ def analyse_capture(cap: Capture, scope_bw: Optional[float] = None, adc_rate: Op
                             "and peak heights are not resolved (a sample lands anywhere on a ring). It shows the "
                             f"switching rate and the ripple; capture an edge at {_si(COARSE_DT, 's')} or finer "
                             "for its shape")
-    elif any(e["swing"] and e["swing"]["glitch"] and not e["clipped"] for e in out["events"]):
+    elif not out["level_step"] and any(e["swing"] and e["swing"]["glitch"] and not e["clipped"]
+                                       for e in out["events"]):
         out["notes"].append("an event faster than the scope can show, or a sample or two high: a glitch or a "
                             "sampling artefact, not an edge (no swing time read)")
     return out

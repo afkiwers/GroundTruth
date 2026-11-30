@@ -306,3 +306,32 @@ def test_settings_round_trip():
         _measured([{"file": "c.csv", "bogus": 1}], "x")
     with pytest.raises(ConfigError):
         _measured([{"file": "c.csv", "pins": "J1.1"}], "x")
+
+
+def test_clipping_bursts_and_level_steps():
+    """Clipping is a run of samples pinned at the record's limit (an 8-bit record's repeated codes are not), and a
+    clipped edge is no glitch; pulses in bursts with long gaps are flagged though their median spacing is f_sw; a
+    level step is noted and not called a glitch; slopes read in A/ns."""
+    t = np.arange(0, 200e-9, 0.3125e-9)
+    rng = np.random.default_rng(4)
+    ring = 0.06 * np.exp(-t / 40e-9) * np.sin(2 * math.pi * 80e6 * t) * (t > 20e-9)
+    clipped = M.Capture("clip.csv", t, 12 + np.clip(ring + rng.normal(0, 1e-3, len(t)), -0.03, 0.03))
+    a = M.analyse_capture(clipped, 200e6)
+    assert a["clipped"] and a["events"][0]["clipped"] and not a["events"][0]["swing"]["glitch"]
+    quantised = M.Capture("q.csv", t, 12 + np.round(rng.normal(0, 2e-3, len(t)) / 0.8e-3) * 0.8e-3)
+    assert not M.analyse_capture(quantised)["clipped"]
+    assert not M.analyse_capture(M.Capture("c.csv", t, np.full(len(t), 12.0)))["clipped"]
+    tb = np.arange(0, 200e-6, 1e-9)
+    vb = 12 + rng.normal(0, 1e-3, len(tb))
+    for start in (10e-6, 110e-6):
+        for k in range(5):
+            t0 = start + k / 550e3
+            m = (tb >= t0) & (tb < t0 + 100e-9)
+            vb[m] += 0.03 * np.exp(-(tb[m] - t0) / 10e-9) * np.sin(2 * math.pi * 100e6 * (tb[m] - t0))
+    b = M.analyse_capture(M.Capture("b.csv", tb, vb), 200e6)
+    assert b["rate"] == pytest.approx(550e3, rel=0.01) and b["burst_gap"] > 80e-6
+    assert any("bursts" in n for n in b["notes"])
+    sag = M.Capture("s.csv", t, 12 - 0.5 * (t > 100e-9) + rng.normal(0, 1e-3, len(t)))
+    s = M.analyse_capture(sag, 200e6)
+    assert s["level_step"] and not any("glitch" in n for n in s["notes"])
+    assert M._range(1.2e8, 1.8e8, "A/ns") == "0.12 to 0.18 A/ns"
