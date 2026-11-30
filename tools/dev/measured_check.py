@@ -1,0 +1,92 @@
+"""A board's power stages against their scope captures (analysis/measured.py), without the window.
+
+    .venv/Scripts/python tools/dev/measured_check.py BOARD SETTINGS [--only STAGE] [--cache R.pickle]
+        [--rise 2.5ns,10ns] [--capture F.csv --scope-bw 200MHz --adc-rate 2G]
+
+Simulates the stages (or loads a --cache made by an earlier run) and prints every `measured:` capture of the
+settings against the model: the capture's events, edge and ring, the predicted event at the input pins, the rise
+time and edge current that match. --rise: the predicted event's figures at other rise times too (no new solve: the
+pins' response is linear in the current). --capture: a file not in the settings, against the first stage.
+"""
+from __future__ import annotations
+
+import argparse
+import pickle
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+
+
+def main() -> int:
+    """The command line (see the module)."""
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("board")
+    ap.add_argument("settings")
+    ap.add_argument("--only", help="part of a stage name")
+    ap.add_argument("--cache", help="pickle of the result: made when missing, read when there")
+    ap.add_argument("--rise", help="other rise times to predict at, comma-separated")
+    ap.add_argument("--capture", help="a capture not in the settings")
+    ap.add_argument("--scope-bw")
+    ap.add_argument("--adc-rate")
+    ap.add_argument("--png", help="folder: each view's plots as PNGs (report/plots.draw_measured, the spectrum)")
+    args = ap.parse_args()
+    from groundtruth.adapters.file_source import load_board
+    from groundtruth.analysis import measured as M
+    from groundtruth.components.fields import apply_fields
+    from groundtruth.components.values import parse_value
+    from groundtruth.config.settings import MeasuredCapture, SettingsFile
+    board = load_board(args.board)
+    cfg = SettingsFile.load(Path(args.settings)).config
+    apply_fields(cfg, board)
+    cfg = replace(cfg, nets=[], bridges=[],
+                  converters=[c for c in cfg.converters if not args.only or args.only in c.name])
+    cache = Path(args.cache) if args.cache else None
+    if cache is not None and cache.is_file():
+        res = pickle.loads(cache.read_bytes())
+    else:
+        from groundtruth.analysis.simulate import simulate
+        t = time.time()
+        res = simulate(board, cfg)
+        print(f"simulated in {time.time() - t:.0f} s")
+        if cache is not None:
+            try:
+                cache.write_bytes(pickle.dumps(res))
+            except (AttributeError, pickle.PicklingError, TypeError) as e:
+                print(f"not cached: {e}")
+    if args.capture:
+        spec = cfg.converters[0]
+        entry = MeasuredCapture(args.capture, scope_bw=parse_value(args.scope_bw) if args.scope_bw else None,
+                                adc_rate=parse_value(args.adc_rate) if args.adc_rate else None)
+        cfg = replace(cfg, converters=[replace(spec, measured=[entry])])
+    for cr in res.converters:
+        print(f"{cr.net}: loop {cr.loop_nh} nH, pulse {cr.pulse_a:.3g} A, {len(cr.pin_transfer)} solves at the pins"
+              + (f" ({cr.pin_transfer[0][0]:.3g} - {cr.pin_transfer[-1][0]:.3g} Hz)" if cr.pin_transfer else ""))
+    for v in M.measured_views(res, cfg):
+        print("\n".join(M.view_text(v)))
+        if args.png:
+            from matplotlib.figure import Figure
+            from groundtruth.report.plots import draw_measured, draw_measured_spectrum
+            Path(args.png).mkdir(parents=True, exist_ok=True)
+            for what, draw in (("event", draw_measured), ("spectrum", draw_measured_spectrum)):
+                fig = Figure(figsize=(9.5, 5.0), dpi=110)
+                draw(fig, v)
+                out = Path(args.png) / f"{Path(v.file).stem}_{what}.png"
+                fig.savefig(out)
+                print(f"    {out}")
+        for n in v.notes:
+            print(f"    note: {n}")
+        if args.rise and v.predicted is not None:
+            cr = next(c for c in res.converters if c.net == v.net)
+            spec = next(c for c in cfg.converters if c.name == v.net)
+            for tr in (parse_value(x.strip()) for x in args.rise.split(",")):
+                p = M.predict_event(cr.pin_transfer, tr, v.predicted["i_edge"], M._ringing_of(cr, spec),
+                                    next(e for e in spec.measured if Path(e.file).name == v.file).scope_bw)
+                e = M.read_event(p)
+                print(f"    at rise {tr * 1e9:g} ns: p-p {e['pp'] * 1e3:.1f} mV, edge "
+                      f"{e['edge']['t_meas'] * 1e9 if e['edge'] else float('nan'):.2f} ns")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

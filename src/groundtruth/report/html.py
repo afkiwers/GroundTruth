@@ -535,6 +535,18 @@ def render_html(board: Board, issues: list[Issue], routes: list, mode: str, sett
              "losses are stacked by cause; the shaded band is where the controller may leave continuous conduction "
              "(the model stays continuous), open circles are measured points.",
              "".join(_efficiency(x, figs) for x in effs), [(_anchor("efficiency", x.net), x.net) for x in effs])
+    if config is not None and any(getattr(c, "measured", None) for c in config.converters):
+        from types import SimpleNamespace
+        from ..analysis.measured import measured_views
+        meas = measured_views(SimpleNamespace(converters=stages), config)
+        if meas:
+            part("measured", "Measured", "Each power stage's scope captures against the model at the same pins: the "
+                 "switching events, the edge, the spike and any ring taken from the capture, the model's event at "
+                 "the stage's rise time and edge current, and the rise time and current that make the model's event "
+                 "match the capture (the whole event, else its first swing). Lines in the capture's spectrum that "
+                 "are the scope's, the radio's or the source's are marked.",
+                 "".join(_measured(x, figs) for x in meas),
+                 [(_anchor("measured", f"{x.net} {x.file}"), f"{x.net}: {x.file}") for x in meas])
     sweeps = [c.sweep for c in stages if getattr(c, "sweep", None) is not None]
     if sweeps:
         part("sweep", "Operating-point sweeps", "Each stage with sweep values at other input voltages (at its load) "
@@ -1212,6 +1224,38 @@ def _converter_sweep(x, figs) -> str:
     body.append(_img(figs.png(f"{x.net} sweep", draw_converter_sweep, x, size=(9.5, sweep_height_in(x))),
                      f"{x.net}: the outputs over V in (left) and I out (right)"))
     body.append("<pre class='table'>" + e("\n".join(sweep_text(x))) + "</pre>")
+    return "".join(body) + "</article>"
+
+
+def _measured(x, figs) -> str:
+    """The article of one capture against its stage's model (analysis/measured.py): its figures, the rows measured
+    against modelled, the suggestions, the event overlay and the capture's spectrum, the notes."""
+    from ..analysis.measured import _si
+    from .plots import draw_measured, draw_measured_spectrum
+    body = [f"<article class='item' id='{_anchor('measured', f'{x.net} {x.file}')}'><header><h3>{e(x.net)}</h3>"
+            f"<span class='what'>{e(x.file)}</span></header>"]
+    if x.error:
+        return "".join(body) + f"<p class='note'>{e(x.error)}</p></article>"
+    c = x.capture
+    fit = (x.predicted or {}).get("fit")
+    cards = [_kpi("Noise", _si(c["noise"], "V"), "RMS between the events"),
+             _kpi("Events", _si(c["rate"], "Hz") if c.get("rate") else str(len(c["events"])),
+                  "switching rate" if c.get("rate") else f"in {_si(c['span'], 's')}")]
+    if fit is not None:
+        cards.append(_kpi("Fitted rise", _si(fit["rise"], "s"), f"{fit['explained'] * 100:.0f} % explained",
+                          "ok" if fit["explained"] >= 0.6 else "warn"))
+        cards.append(_kpi("Fitted current", _si(fit["i_edge"], "A"), "at the captured edge"))
+    body.append(_kpis(cards))
+    rows = [f"<tr><td>{e(r['what'])}</td><td>{e(r['measured'])}</td><td>{e(r['model'])}</td>"
+            f"<td>{'differs' if r['flag'] else ''}</td></tr>" for r in x.rows]
+    body.append(_table(["What", "Measured", "Model", ""], rows, sort=False, narrow=True))
+    if x.suggestions:
+        body.append("<ul>" + "".join(f"<li>{e(s_)}</li>" for s_ in x.suggestions) + "</ul>")
+    body.append(_img(figs.png(f"{x.net} {x.file} event", draw_measured, x, size=(9.5, 4.0)),
+                     f"{x.net}: {x.file}'s largest event against the model's at the same pins"))
+    body.append(_img(figs.png(f"{x.net} {x.file} spectrum", draw_measured_spectrum, x, size=(9.5, 3.2)),
+                     f"{x.net}: {x.file}'s spectrum, the lines that are not the board's marked red"))
+    body.append(_notes(list(x.notes)))
     return "".join(body) + "</article>"
 
 

@@ -2806,3 +2806,84 @@ def draw_efficiency_breakdown(fig: Figure, e) -> None:
     header = _title_and_key(ax, f"{e.net}: loss at {e.currents[k]:.3g} A by cause, {total:.3g} W in all",
                             w_in - left_in - 0.25)
     _adjust(fig, left_in, 0.25, 0.10 + _lh(FS_TICK) + 0.08 + _lh(FS_TEXT), header + 0.06)
+
+
+def draw_measured(fig: Figure, m) -> None:
+    """A stage's captured event against the model's at the same pins (analysis/measured.MeasuredView): the capture's
+    largest event (its median removed, its start at 0), the model's at the stage's rise time and edge current, and,
+    when the fit found one, the model's at the best rise time, scaled and shifted onto the capture."""
+    fig.clear()
+    ax = fig.add_subplot(111)
+    win = (m.capture or {}).get("window")
+    rec = (m.capture or {}).get("record")
+    if m.error or (win is None and rec is None):
+        ax.text(0.5, 0.5, m.error or "no capture", ha="center", va="center", transform=ax.transAxes,
+                fontsize=FS_TEXT)
+        ax.set_axis_off()
+        return
+    if win is None or m.capture.get("coarse"):
+        # no event, or sampled too coarsely for one's shape: the whole record, its events marked (the rate)
+        t, x = rec
+        ax.plot(t * 1e6, x * 1e3, color="#444444", lw=0.9, label=f"measured ({m.file})")
+        for ev in m.capture.get("events", ()):
+            ax.axvline(ev["t0"] * 1e6, color=PDN_COLOURS[1], lw=0.8, ls=":")
+        ax.grid(True, alpha=0.3)
+        ax.tick_params(labelsize=FS_TICK)
+        ax.set_xlabel("time (µs; dotted: the switching events)", fontsize=FS_TEXT)
+        ax.set_ylabel("voltage between the pins (mV, DC removed)", fontsize=FS_TEXT)
+        w_in, _ = fig.get_size_inches()
+        left_in, right_in = _lh(FS_TEXT) + _width_in("-100.0", FS_TICK) + 0.24, 0.25
+        why = "no switching event" if win is None else "sampled too coarsely for an event's shape"
+        header = _title_and_key(ax, f"{m.net}: the capture ({why})", w_in - left_in - right_in)
+        _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + 0.08 + _lh(FS_TEXT), header + 0.06)
+        return
+    t, x = win
+    ax.plot(t * 1e9, x * 1e3, color="#444444", lw=1.3, label=f"measured ({m.file})")
+    pr = m.predicted
+    if pr is not None:
+        from ..analysis.measured import predict_event, _si
+        ev = pr["event"]
+        ax.plot((pr["t"] - ev["t0"]) * 1e9, pr["v"] * 1e3, color=PDN_COLOURS[0], lw=1.2,
+                label=f"model, rise {_si(pr['rise_time'], 's')}, {_si(pr['i_edge'], 'A')}")
+        fit = pr.get("fit")
+        if fit is not None and pr.get("best") is not None:
+            b = pr["best"]
+            ax.plot(b[0] * 1e9, b[1] * 1e3, color=PDN_COLOURS[1], lw=1.2, ls="--",
+                    label=f"model fitted: rise {_si(fit['rise'], 's')}, {_si(fit['i_edge'], 'A')} "
+                          f"({fit['explained'] * 100:.0f} % explained)")
+    ax.axhline(0, color="#888888", lw=0.6)
+    ax.set_xlim(float(t[0]) * 1e9, float(t[-1]) * 1e9)
+    ax.grid(True, alpha=0.3)
+    ax.tick_params(labelsize=FS_TICK)
+    ax.set_xlabel("time from the event (ns)", fontsize=FS_TEXT)
+    ax.set_ylabel("voltage between the pins (mV, DC removed)", fontsize=FS_TEXT)
+    ax.legend(fontsize=FS_TICK, frameon=False, loc="upper right")
+    w_in, _ = fig.get_size_inches()
+    left_in, right_in = _lh(FS_TEXT) + _width_in("-100.0", FS_TICK) + 0.24, 0.25
+    header = _title_and_key(ax, f"{m.net}: the captured event against the model", w_in - left_in - right_in)
+    _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + 0.08 + _lh(FS_TEXT), header + 0.06)
+
+
+def draw_measured_spectrum(fig: Figure, m) -> None:
+    """The capture's spectrum (the scope's own FFT when the file has one) with its narrow lines marked: red the ones
+    that are not the board's (the scope's ADC, FM broadcast, the baseline's), black the others."""
+    fig.clear()
+    ax = fig.add_subplot(111)
+    spec = (m.capture or {}).get("spectrum")
+    if m.error or spec is None or not len(spec[0]):
+        ax.set_axis_off()
+        return
+    f, db = spec
+    keep = f > 0
+    ax.semilogx(f[keep], db[keep], color="#444444", lw=0.7)
+    for ln in m.capture.get("lines", ()):
+        colour = "#d62728" if ln["origin"] else "#000000"
+        ax.plot([ln["f"]], [ln["dbv"]], marker="v", color=colour, ms=6, ls="none")
+    ax.grid(True, which="both", alpha=0.3)
+    ax.tick_params(labelsize=FS_TICK)
+    ax.set_xlabel("frequency (Hz; ▼ red: not the board's, black: a line to look at)", fontsize=FS_TEXT)
+    ax.set_ylabel("dBV", fontsize=FS_TEXT)
+    w_in, _ = fig.get_size_inches()
+    left_in, right_in = _lh(FS_TEXT) + _width_in("-100", FS_TICK) + 0.24, 0.25
+    header = _title_and_key(ax, f"{m.net}: the capture's spectrum", w_in - left_in - right_in)
+    _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + 0.08 + _lh(FS_TEXT), header + 0.06)

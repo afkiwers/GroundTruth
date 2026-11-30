@@ -130,6 +130,9 @@ class ConverterResult(RouteResult):
     ce101_worst: Optional[dict] = None
     ce101_limit: str = ""                           # the CE101 limit in words (Ce101.describe)
     input_transfer: list = field(default_factory=list)  # [{f, ratio}]: input line current / loop current
+    # the voltage between the input connector's pins per A of loop current, complex, at every solve with the LISN
+    # there ([f, re, im] in V/A): what a scope across those pins sees of the switching edges (analysis/measured.py)
+    pin_transfer: list = field(default_factory=list)
     ce101_transfer: list = field(default_factory=list)  # the same at the CE101 solves (the CE101 lead at the input)
     peak_density: dict = field(default_factory=dict)     # layer -> peak sheet current at LOOP_F, A/mm at pulse_a
     dc: list = field(default_factory=list)              # DC power paths: resistance, drop, loss, current density
@@ -250,6 +253,7 @@ class ConverterSetup:
     victim_run: Optional[ModelRun] = None             # the hot loop on a model that reaches the victims (victims.py)
     victim_set: Optional[object] = None               # a stage's own victims (victims.VictimSet; a bridge: its own)
     ringing_model: Optional[tuple] = None             # (L, r, C_oss, snubber) of the ringing (stage_responses)
+    cavity_lisn: Optional[int] = None                 # index of the LISN branch in the board-wide (cavity) model
     probes: list = field(default_factory=list)        # their receivers' inputs in victim_run (victims.Probe)
     ce101_freqs: list = field(default_factory=list)   # the conducted run's CE101 solves (30 Hz-9.9 kHz, the CE101
                                                       # lead as the LISN branch): kept out of the CE102 transfer
@@ -757,7 +761,7 @@ def prepare_converter(model: BoardModel, spec: ConverterSpec, region: Optional[t
     res.conducted_limit = (standard, std_class) if standard != "none" else ()
 
     # Board-wide model with plane capacitance (radiated band)
-    cavity = None
+    cavity, cavity_lisn = None, None
     if model.capacitance:
         cst = model.cavity_build(h_mm)
         if cst is not None:
@@ -767,6 +771,7 @@ def prepare_converter(model: BoardModel, spec: ConverterSpec, region: Optional[t
                 if lisn is not None:
                     try:
                         cplane = cplane.with_branches([_lisn_branch(cst, board, spec, standard)])
+                        cavity_lisn = len(cplane.branches) - 1
                     except SolverError:
                         pass
                 cavity = ModelRun(cst, RouteExcitation(cplane, ctrace, injections=cinj))
@@ -797,6 +802,7 @@ def prepare_converter(model: BoardModel, spec: ConverterSpec, region: Optional[t
     fine, cond = ModelRun(st, exc), ModelRun(cond_st, cond_exc)
     setup = ConverterSetup(spec, res, fine, cavity, cond, freqs, amps, amps.copy(), elements, LOOP_F, lisn,
                            standard, std_class, issues, t_start, config=config)
+    setup.cavity_lisn = cavity_lisn
     fine.planned = [LOOP_F_LO, LOOP_F] + ([float(spec.f_sw)] if split else [])
     if cavity is not None:
         cavity.planned = initial_frequencies(setup, a.solve_points, limit_range(a.limit_spec()))
@@ -1020,6 +1026,30 @@ def _transfer(setup: ConverterSetup, ce101: bool = False) -> tuple[list[float], 
     low = set(setup.ce101_freqs)
     fs = sorted(f for f in sols if (f in low) == ce101)
     return fs, np.array([abs(sols[f].I_branch[setup.lisn]) for f in fs])
+
+
+def pin_transfer(setup: ConverterSetup) -> list:
+    """The voltage between the input connector's pins per A of hot-loop current at every solve that has the LISN
+    there, [f, re, im] (V/A): the LISN branch's current times its impedance (V(plus) − V(minus) across the branch).
+    The conducted run's solves below LOOP_F_LO (the hot loop's at LOOP_F_LO / LOOP_F when the conducted run shares
+    its model), the board-wide model's above it (plane capacitance, the radiated band's harmonics). What a scope
+    across those pins shows of the edges (analysis/measured.py); the CE101 solves (another lead there) are left
+    out. Above a few MHz the board's input capacitors are far below the LISN's ~100 Ω, so the pins' voltage hardly
+    depends on what feeds them (a LISN or a bench supply's leads) [A139]."""
+    if setup.lisn is None or setup.standard == "none":
+        return []
+    z_lisn = lisn_loop_impedance(setup.standard)
+    same = setup.cond.exc is setup.fine.exc
+    low = set(setup.ce101_freqs)
+    pts = {}
+    for f, sol in {**(setup.fine.ok() if same else {}), **setup.cond.ok()}.items():
+        if f not in low:
+            pts[float(f)] = complex(sol.I_branch[setup.lisn]) * z_lisn(f)
+    if setup.cavity is not None and setup.cavity_lisn is not None:
+        for f, sol in setup.cavity.ok().items():
+            if f >= LOOP_F_LO * 0.99:
+                pts[float(f)] = complex(sol.I_branch[setup.cavity_lisn]) * z_lisn(f)
+    return [[f, float(v.real), float(v.imag)] for f, v in sorted(pts.items())]
 
 
 def ce101_transfer(setup: ConverterSetup, top: float) -> tuple[list[float], np.ndarray]:
@@ -1500,6 +1530,7 @@ def finish_converter(model: BoardModel, setup: ConverterSetup) -> ConverterResul
     # Conducted: line current per harmonic = loop current × the share that reaches the input
     fs_c, hs_c = _transfer(setup)
     res.input_transfer = [{"f": f, "ratio": float(h)} for f, h in zip(fs_c, hs_c)]
+    res.pin_transfer = pin_transfer(setup)
     res.ce101_transfer = [{"f": f, "ratio": float(h)} for f, h in zip(*_transfer(setup, ce101=True))]
     if setup.standard != "none" and len(fs_c) and not spec.bridge:
         rng = frequency_range(setup.standard, setup.standard_class)

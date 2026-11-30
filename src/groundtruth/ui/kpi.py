@@ -50,6 +50,8 @@ def kpis(rr, rules=None) -> list[Kpi]:
         return _efficiency(rr)
     if rr.kind == "fb_ripple":                  # the ripple at a controller's FB pin (analysis/fb_ripple.py)
         return _fb_ripple(rr)
+    if rr.kind == "measured":                   # a stage's scope capture against the model (analysis/measured.py)
+        return _measured(rr)
     if rr.kind == "converter_sweep":            # a stage's operating-point sweep (analysis/converter_sweep.py)
         return _converter_sweep(rr, rules)
     if rr.kind == "bode":                       # responses with their poles and zeros (analysis/transfer.py)
@@ -205,6 +207,33 @@ def _fb_ripple(r) -> list[Kpi]:
     if r.paths.get("injection"):
         out.append(("from the injection", f"{r.paths['injection'] * 1e3:.3g} mV", "p-p from the switch node", "",
                     "what the ripple-injection network from the switch node brings to FB alone"))
+    return out
+
+
+def _measured(m) -> list[Kpi]:
+    """A stage's capture against the model: the noise, the switching events, the edge, the fitted rise time and
+    edge current (amber when the fit explains under 60 % of the capture)."""
+    from ..analysis.measured import GOOD_FIT, _si
+    c = m.capture
+    out = [("noise", _si(c["noise"], "V"), "RMS between events", "",
+            "the capture's noise where no switching event is (its standard deviation)")]
+    if c.get("rate"):
+        out.append(("events", _si(c["rate"], "Hz"), "switching rate", "",
+                    "the rate of the capture's switching events (well below f_sw: the controller skips pulses or "
+                    "bursts at the capture's load)"))
+    ev = c["events"][c["main"]] if c.get("events") else None
+    if ev and ev["edge"] and not c.get("coarse"):
+        e_ = ev["edge"]
+        out.append(("edge", ("≤ " if e_["at_limit"] else "") + _si(e_["t"], "s"),
+                    f"{_si(e_['t_meas'], 's')} as captured", "warn" if e_["at_limit"] else "",
+                    "the event's fastest swing, 10-90 %, the scope's own rise time (0.35/bandwidth) removed"))
+    fit = (m.predicted or {}).get("fit")
+    if fit is not None:
+        status = "ok" if fit["explained"] >= GOOD_FIT else "warn"
+        out.append(("fitted rise", _si(fit["rise"], "s"), f"{fit['explained'] * 100:.0f} % explained", status,
+                    "the rise time with which the model's event between the pins matches the capture best"))
+        out.append(("fitted current", _si(fit["i_edge"], "A"), "at the captured edge", status,
+                    "the switched current that gives the capture's height with that rise time"))
     return out
 
 

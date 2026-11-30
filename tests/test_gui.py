@@ -385,6 +385,43 @@ def test_converters_form_explains_its_fields_scrolls_and_keeps_what_it_does_not_
     assert got["refused"].spread == pytest.approx(0.15)          # "abc": refused, the stage as it was
 
 
+def test_the_converters_form_keeps_each_scope_captures_details(app, conv_frame):
+    """Scope captures (analysis/measured.py) on the form: their file names; Update with one more file keeps the first
+    one's details from the settings (its baseline and scope bandwidth) and adds the new one plain; a file taken off
+    the list is dropped."""
+    from dataclasses import replace
+    from types import SimpleNamespace as NS
+    from groundtruth.config.settings import MeasuredCapture
+    f = conv_frame
+    got = {}
+
+    def check():
+        p = f.converters
+        for ctrl, v in ((p.name, "buck"), (p.rail, "VIN"), (p.ground, "GND"), (p.integrated, "U1"),
+                        (p.f_sw, "750kHz"), (p.i_out, "5"), (p.v_in, "52.8"), (p.rise, "2ns"),
+                        (p.inp, "J1.1, J1.2"), (p.captures, "a.csv")):
+            ctrl.SetValue(v)
+        p.on_add(None)
+        got["added"] = list(f.settings.config.converters[0].measured)
+        p.converters[0] = replace(p.converters[0], measured=[MeasuredCapture("a.csv", baseline="s.csv",
+                                                                             scope_bw=200e6)])
+        p._commit()
+        p.list.Select(0)
+        p.on_select(NS(GetIndex=lambda: 0))
+        got["shown"] = p.captures.GetValue()
+        p.captures.SetValue("a.csv, b.csv")
+        p.on_update(None)
+        got["two"] = list(f.settings.config.converters[0].measured)
+        p.captures.SetValue("b.csv")
+        p.on_update(None)
+        got["one"] = list(f.settings.config.converters[0].measured)
+    run_steps(app, f, [check])
+    assert got["added"] == [MeasuredCapture("a.csv")]
+    assert got["shown"] == "a.csv"
+    assert got["two"] == [MeasuredCapture("a.csv", baseline="s.csv", scope_bw=200e6), MeasuredCapture("b.csv")]
+    assert got["one"] == [MeasuredCapture("b.csv")]
+
+
 def test_the_conducted_class_choice_follows_the_standard_as_in_webench(app, conv_frame):
     """The user, of TI WEBENCH's noise standard and class: "I would want the same classes as TI offers". Choosing a
     standard fills the class choice with its classes (CISPR 25: CLASS 1-5, CISPR 22: CLASS A / B, none: greyed);

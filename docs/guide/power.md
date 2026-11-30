@@ -55,6 +55,7 @@ rules: {overshoot_warning: 0.25, overshoot_error: 0.5}   # switch-node overshoot
 | `core_loss`, `core_loss_f`, `core_loss_di`, `core_alpha`, `core_beta` | –, f_sw, the stage's ripple, 1.3, 2.2 | The inductor's core loss: the loss at one point of the maker's data (its loss tool or core-loss curves), scaled to the stage's frequency and ripple, P = `core_loss`·(f_sw/`core_loss_f`)^α·(ΔI/`core_loss_di`)^β. `core_loss` alone is the loss at this operating point. |
 | `qg`, `v_gate`, `iq` | –, 5 V, – | The efficiency sweep's fixed losses: one FET's gate charge (its Qg field) driven every cycle from `v_gate`, and the controller's supply current from the input. |
 | `efficiency_currents`, `efficiency_measured` | 5–120 % of `i_out`, – | The sweep's load currents (A), and a CSV of measured points (current A, efficiency % or 0–1, optional loss W) in the board's `groundtruth/` folder, drawn over the model's curve. |
+| `measured` | – | Scope captures compared with the model (see "Measured against the model" below): a CSV file name, or `{file, pins, baseline, probe_check, load_a, scope_bw, adc_rate, note}`, or a list of them. |
 | `sweep` | – | The operating-point sweep: `{v_in: [36, 48, 60], i_out: [0.5, 2], outputs: [emissions, losses, ripple]}` (see "Operating-point sweep" below; outputs also `thermal`). |
 | `source`, `reviewed`, `note` | `manual`, true | Set by detection (`auto`, unreviewed) and its note. |
 | `enabled`, `dead_time` / `dead_rise` / `dead_fall`, `v_sd`, `q_rr`, `snubber`, `loop`, `load_step`, `from_schematic` | | The row's tick, the dead time and the body diode's conduction in it, the snubber, the control loop and load step, the fields read from the schematic: explained in the sections below. |
@@ -447,3 +448,35 @@ Motor bridges heat the board with their RMS currents and their parts' losses (se
 - The plugin solves in a process of its own and stops it (with a message) when it uses more than 60 % of the
   computer's memory, or when less than 5 % (0.5 GB) is left free: use `thermal.quality: draft` (or Thermal quality
   *draft* in **Preferences…**) then.
+
+## Measured against the model
+
+A scope capture of a stage's input (the voltage between its input connector's pins over time) can be compared
+with the model: list it under the stage's `measured:` (or **Scope captures** on the Power stages tab, file names
+in the board's `groundtruth/` folder). Simulate then shows a **measured** view per capture (Results tab, HTML
+report's "Measured" part, console).
+
+```yaml
+measured:
+  - {file: measurements/edge.csv, baseline: measurements/supply.csv, probe_check: measurements/probe.csv,
+     load_a: 0.3, scope_bw: 200MHz, adc_rate: 2G, note: "J1 pins, spring ground"}
+```
+
+- **The file**: Keysight's CSV export (the time record, optionally followed by the scope's FFT) or two plain columns,
+  time (s) and voltage (V).
+- **What is taken from it**: the switching events (their rate: well below f_sw means the controller bursts or skips
+  pulses at the capture's load, which the model does not do), the noise between them and the slow ripple, each
+  event's peaks, its fastest 10-90 % swing with the scope's own rise time 0.35/`scope_bw` removed, and a ring after
+  it (frequency and Q) when it clears the noise. Records coarser than 2 ns per sample show the rate and ripple only.
+- **What is not the board's**: narrow lines at multiples of 1/16 of `adc_rate` (the scope's interleaving spurs),
+  in the FM band, or in a `baseline` (the supply alone) or `probe_check` (the probe's tip on its own ground at the
+  same spot, the board running) capture. A ring is only reported, never trusted: a probe's ground lead and cable
+  ring in the tens of MHz. Take the probe check before believing one.
+- **The model's side**: the voltage the stage's solves put between the input pins per ampere of hot-loop current, for
+  one edge of `load_a` (default the stage's pulse current) rising in the stage's `rise_time`, seen through the
+  scope's bandwidth. It is the same quantity the scope measures, so both are read the same way.
+- **The fit**: the rise time and current with which the model's event matches the capture best (scaled and shifted,
+  either polarity), over the whole event, else over its first swing when only that matches. The view suggests the
+  rise time to set and says what the model doesn't hold (a ring after the swing).
+- Only the input connector's pins are modelled; `pins` elsewhere are read, not predicted.
+

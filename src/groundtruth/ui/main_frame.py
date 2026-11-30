@@ -150,7 +150,10 @@ def result_views(res, config=None) -> list:
     from ..analysis.transfer import bode_views
     # each stage's operating-point sweep (analysis/converter_sweep.py)
     sweeps = [cr.sweep for cr in res.converters if getattr(cr, "sweep", None) is not None and not cr.sweep.error]
-    return stages + effs + ripples + sweeps + loads + rails + views + bode_views(res)  # the responses' Bode and pole-zero views last
+    # each stage's scope captures against the model (analysis/measured.py), read here from the board folder
+    from ..analysis.measured import measured_views
+    meas = measured_views(res, config)
+    return stages + effs + meas + ripples + sweeps + loads + rails + views + bode_views(res)  # the responses' Bode and pole-zero views last
 
 
 def portable_keep(keep):
