@@ -1,7 +1,7 @@
 """A board's power stages against their scope captures (analysis/measured.py), without the window.
 
     .venv/Scripts/python tools/dev/measured_check.py BOARD SETTINGS [--only STAGE] [--cache R.pickle]
-        [--rise 2.5ns,10ns] [--capture F.csv --scope-bw 200MHz --adc-rate 2G]
+        [--rise 2.5ns,10ns] [--resolution 2] [--capture F.csv --scope-bw 200MHz --adc-rate 2G]
 
 Simulates the stages (or loads a --cache made by an earlier run) and prints every `measured:` capture of the
 settings against the model: the capture's events, edge and ring, the predicted event at the input pins, the rise
@@ -29,6 +29,7 @@ def main() -> int:
     ap.add_argument("--capture", help="a capture not in the settings")
     ap.add_argument("--scope-bw")
     ap.add_argument("--adc-rate")
+    ap.add_argument("--resolution", type=float, help="every model's node budget times this (grid convergence)")
     ap.add_argument("--png", help="folder: each view's plots as PNGs (report/plots.draw_measured, the spectrum)")
     args = ap.parse_args()
     from groundtruth.adapters.file_source import load_board
@@ -41,6 +42,8 @@ def main() -> int:
     apply_fields(cfg, board)
     cfg = replace(cfg, nets=[], bridges=[],
                   converters=[c for c in cfg.converters if not args.only or args.only in c.name])
+    if args.resolution:
+        cfg = replace(cfg, analysis=replace(cfg.analysis, resolution=args.resolution))
     cache = Path(args.cache) if args.cache else None
     if cache is not None and cache.is_file():
         res = pickle.loads(cache.read_bytes())
@@ -60,6 +63,8 @@ def main() -> int:
                                 adc_rate=parse_value(args.adc_rate) if args.adc_rate else None)
         cfg = replace(cfg, converters=[replace(spec, measured=[entry])])
     for cr in res.converters:
+        for f, re_, im in cr.pin_transfer:
+            print(f"    pins {f:10.4g} Hz: |V/I| {abs(complex(re_, im)) * 1e3:9.4f} mOhm")
         print(f"{cr.net}: loop {cr.loop_nh} nH, pulse {cr.pulse_a:.3g} A, {len(cr.pin_transfer)} solves at the pins"
               + (f" ({cr.pin_transfer[0][0]:.3g} - {cr.pin_transfer[-1][0]:.3g} Hz)" if cr.pin_transfer else ""))
     for v in M.measured_views(res, cfg):

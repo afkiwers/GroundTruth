@@ -76,6 +76,8 @@ CE101_PER_DECADE = 4         # CE101 solves per decade, 30 Hz-9.9 kHz (11): the 
 CE101_MAX_SOLVES = 20        # ... so up to this many with the refinement (next_ce101)
 CE101_REFINE_DB = 0.5        # split a CE101 gap whose log-log interpolation may be off by more than this (dB)
 RING_F_MAX = 6e9
+PIN_F_MAX = 1e9             # a stage with scope captures: the pins' response solved up to here ...
+PIN_EXTRA = 5               # ... at this many more points above LOOP_F (log-spaced; analysis/measured.py)
 REPORT_PER_DECADE = 100     # emission rows kept per decade in reports (thousands of bins at kHz switching)
 INPUT_PATH_MAX_OHMS = 10.0  # resistors up to this are series elements of the input path (sense, inrush)
 DC_F = 10.0                 # the DC solves: resistive (skin depth >> copper), inductance negligible
@@ -806,6 +808,15 @@ def prepare_converter(model: BoardModel, spec: ConverterSpec, region: Optional[t
     fine.planned = [LOOP_F_LO, LOOP_F] + ([float(spec.f_sw)] if split else [])
     if cavity is not None:
         cavity.planned = initial_frequencies(setup, a.solve_points, limit_range(a.limit_spec()))
+    if spec.measured and lisn is not None:
+        # scope captures to compare with (analysis/measured.py): the pins' response is needed densely up to where
+        # an edge has content, which the radiated band's few solves don't give (one at 100 MHz, the next at
+        # ~1 GHz on a real board); a few more on the model that has the LISN at the pins
+        extra = [float(f) for f in np.geomspace(LOOP_F, PIN_F_MAX, PIN_EXTRA + 1)[1:]]
+        if cavity is not None:
+            cavity.planned = sorted(set(cavity.planned) | set(extra))
+        elif cond_st is st:
+            fine.planned = sorted(set(fine.planned) | set(extra))
     # Without the board-wide model the hot loop's model is inductive: its moment is flat above a few MHz, so the
     # solves at 30 and 100 MHz carry it across the radiated band (interpolated, then held); more harmonics would
     # only repeat it (they cost ~15 s of CPU on the real board).
@@ -1042,10 +1053,13 @@ def pin_transfer(setup: ConverterSetup) -> list:
     same = setup.cond.exc is setup.fine.exc
     low = set(setup.ce101_freqs)
     pts = {}
+    board_wide = setup.cavity is not None and setup.cavity_lisn is not None and         any(f >= LOOP_F_LO * 0.99 for f in setup.cavity.ok())
     for f, sol in {**(setup.fine.ok() if same else {}), **setup.cond.ok()}.items():
-        if f not in low:
+        # above the seam the board-wide model alone when it has solves there: the region model (no plane
+        # capacitance) reads its own value at 30 MHz, a fit through both would bend between them
+        if f not in low and not (board_wide and f >= LOOP_F_LO * 0.99):
             pts[float(f)] = complex(sol.I_branch[setup.lisn]) * z_lisn(f)
-    if setup.cavity is not None and setup.cavity_lisn is not None:
+    if board_wide:
         for f, sol in setup.cavity.ok().items():
             if f >= LOOP_F_LO * 0.99:
                 pts[float(f)] = complex(sol.I_branch[setup.cavity_lisn]) * z_lisn(f)

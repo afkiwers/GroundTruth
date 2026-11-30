@@ -56,6 +56,7 @@ RING_EXPLAINED = 0.5         # ... and the fit removes at least this share of th
 RIPPLE_AVG = 200e-9          # s: the moving average the slow ripple is read through
 LINE_DB = 15.0               # a narrow line stands this far (dB) above the spectrum's local median
 FM_BAND = (87.5e6, 108e6)    # FM broadcast: picked up by the leads, not made by the board
+PIN_GAP = 4.0                # solves of the pins' response further apart than this ratio end the band used
 TAPER = 0.75                 # the prediction's band is tapered off from this share of the highest solve up to it
 PREDICT_DT = 0.1e-9          # s, the prediction's time step
 PREDICT_T = 4e-6             # s, the inverse FFT's record (the event's tail decays well within it)
@@ -339,11 +340,22 @@ def analyse_capture(cap: Capture, scope_bw: Optional[float] = None, adc_rate: Op
 
 
 # ------------------------------------------------------------------------------------------------ the model's side
+def pin_band(pin_transfer: list) -> list:
+    """The solves up to the first gap wider than PIN_GAP (a ratio of frequencies): beyond one the response between
+    the solves is unknown, and a fit through it would invent it (the radiated band's solves jump from 100 MHz to
+    ~1 GHz on a real board when no extra ones were asked for)."""
+    pts = sorted(p for p in pin_transfer if p[0] > 0)
+    for k in range(1, len(pts)):
+        if pts[k][0] > PIN_GAP * pts[k - 1][0]:
+            return pts[:k]
+    return pts
+
+
 def _pin_fit(pin_transfer: list):
     """A rational fit (transfer.vector_fit) of the pins' voltage per A of loop current, or None with too few
     solves."""
     from .transfer import vector_fit
-    pts = [p for p in pin_transfer if p[0] > 0]
+    pts = pin_band(pin_transfer)
     if len(pts) < 6:
         return None
     f = np.array([p[0] for p in pts])
@@ -371,7 +383,7 @@ def predict_event(pin_transfer: list, rise_time: float, i_edge: float, ringing: 
     # the fit is only known up to the highest solve: a raised-cosine taper from TAPER of it to nothing at it, so the
     # fit's poles near and beyond the band's top (fitted to few points there) can't ring in the prediction; the
     # scope's own bandwidth is usually below it
-    f_top = max(p[0] for p in pin_transfer)
+    f_top = max(p[0] for p in pin_band(pin_transfer))
     over = np.clip((fk - TAPER * f_top) / ((1.0 - TAPER) * f_top), 0.0, 1.0)
     z = z * 0.5 * (1.0 + np.cos(np.pi * over))
     tr = max(rise_time, PREDICT_DT)
@@ -385,8 +397,7 @@ def predict_event(pin_transfer: list, rise_time: float, i_edge: float, ringing: 
     t = np.arange(n) * PREDICT_DT
     v = v * np.exp(sigma * t)
     keep = t <= EVENT_SPAN + 60e-9
-    return {"t": t[keep], "v": v[keep], "fit_rms": float(fit.rms),
-            "f_top": max(p[0] for p in pin_transfer)}
+    return {"t": t[keep], "v": v[keep], "fit_rms": float(fit.rms), "f_top": f_top}
 
 
 def read_event(pred: dict, scope_bw: Optional[float] = None, noise: float = 0.0) -> dict:
@@ -580,6 +591,11 @@ def compare(res, spec, entry, config=None) -> MeasuredView:
         pe = read_event(pred, entry.scope_bw, ana["noise"])
         view.predicted = {"t": pred["t"], "v": pred["v"], "event": pe, "fit_rms": pred["fit_rms"],
                           "f_top": pred["f_top"], "i_edge": i_edge, "rise_time": spec.rise_time}
+        if pred["f_top"] < 1.0 / (math.pi * spec.rise_time):
+            view.notes.append(f"the pins' response is solved to {_si(pred['f_top'], 'Hz')} only, below the edge's "
+                              f"corner 1/(π·t_r) = {_si(1 / (math.pi * spec.rise_time), 'Hz')}: the predicted edge is "
+                              "slower than the model's own (run the stage again: a stage with captures is solved to "
+                              f"{_si(1e9, 'Hz')})")
         if pred["fit_rms"] > 0.05:
             view.notes.append(f"the fit of the pins' response is coarse ({pred['fit_rms'] * 100:.0f} % RMS)")
         view.notes.append(f"predicted for one edge of {_si(i_edge, 'A')} rising in {_si(spec.rise_time, 's')}"
