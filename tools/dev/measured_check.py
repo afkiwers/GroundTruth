@@ -71,9 +71,11 @@ def main() -> int:
         print("\n".join(M.view_text(v)))
         if args.png:
             from matplotlib.figure import Figure
-            from groundtruth.report.plots import draw_measured, draw_measured_spectrum
+            from groundtruth.report.plots import draw_measured, draw_measured_spectrum, draw_measured_table
             Path(args.png).mkdir(parents=True, exist_ok=True)
-            for what, draw in (("event", draw_measured), ("spectrum", draw_measured_spectrum)):
+            for what, draw in (("event", draw_measured), ("spectrum", draw_measured_spectrum),
+                               ("both", lambda fig, v_: draw_measured(fig, v_, spectrum=True)),
+                               ("table", draw_measured_table)):
                 fig = Figure(figsize=(9.5, 5.0), dpi=110)
                 draw(fig, v)
                 out = Path(args.png) / f"{Path(v.file).stem}_{what}.png"
@@ -88,8 +90,15 @@ def main() -> int:
                 p = M.predict_event(cr.pin_transfer, tr, v.predicted["i_edge"], M._ringing_of(cr, spec),
                                     next(e for e in spec.measured if Path(e.file).name == v.file).scope_bw)
                 e = M.read_event(p)
-                print(f"    at rise {tr * 1e9:g} ns: p-p {e['pp'] * 1e3:.1f} mV, edge "
-                      f"{e['edge']['t_meas'] * 1e9 if e['edge'] else float('nan'):.2f} ns")
+                sw = e["swing"]
+                print(f"    at rise {tr * 1e9:g} ns: p-p {e['pp'] * 1e3:.1f} mV, first swing "
+                      + (f"{sw['peak'] * 1e3:.1f} mV in {sw['t_meas'] * 1e9:.2f} ns" if sw else "none"))
+        fit = (v.predicted or {}).get("fit")
+        if fit is not None:
+            print(f"    best fit: rise {fit['rise'] * 1e9:.3g} ns, width "
+                  f"{'step' if fit['width'] is None else '%.3g ns' % (fit['width'] * 1e9)}, "
+                  f"{fit['i_edge'] * 1e3:.0f} mA, {fit['explained'] * 100:.1f} % explained; near: "
+                  + ", ".join(f"{k} {lo:.3g}..{hi:.3g}" for k, (lo, hi) in fit["near"].items()))
     return 0
 
 

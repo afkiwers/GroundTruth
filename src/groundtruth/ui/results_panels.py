@@ -1352,9 +1352,9 @@ class ResultsPanel(wx.Panel):
                 from ..report.plots import draw_converter_sweep
                 draw_converter_sweep(fig, rr)
                 return
-            if rr.kind == "measured":           # a stage's scope capture against the model's event
+            if rr.kind == "measured":           # a stage's scope capture against the model's event, its spectrum
                 from ..report.plots import draw_measured
-                draw_measured(fig, rr)
+                draw_measured(fig, rr, spectrum=True)
                 return
             # the Preferences' Terminal current: the maps with the parts' terminals' current added (a copy, made
             # here in the render thread); the tiles and issues keep the copper's own
@@ -1393,9 +1393,9 @@ class ResultsPanel(wx.Panel):
             elif rr.kind == "converter_sweep":  # and the points as a table
                 from ..report.plots import draw_sweep_table
                 views.append((self.canvas2, lambda fig: draw_sweep_table(fig, rr)))
-            elif rr.kind == "measured":         # and the capture's spectrum, the lines not the board's marked
-                from ..report.plots import draw_measured_spectrum
-                views.append((self.canvas2, lambda fig: draw_measured_spectrum(fig, rr)))
+            elif rr.kind == "measured":         # and the comparison as text: measured vs modelled, suggestions
+                from ..report.plots import draw_measured_table
+                views.append((self.canvas2, lambda fig: draw_measured_table(fig, rr)))
             else:
                 views.append((self.canvas2, lambda fig: draw_spectrum(fig, rr)))
         if self.window:                         # the enlarged window shows the same view

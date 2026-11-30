@@ -71,22 +71,109 @@ def test_noise_is_no_ring(tmp_path):
     assert all(e["ring"] is None for e in a["events"])
 
 
-def test_edge_and_bandwidth():
-    """A tanh step's 10-90 % time is 2·atanh(0.8)·τ; with a scope of rise 0.6× that the corrected edge is
-    √(1 − 0.36) of it; within 10 % of the scope's own it is an upper bound."""
+def test_swing_and_bandwidth():
+    """A tanh step's 10-90 % time is 2·atanh(0.8)·τ; with a scope of rise 0.6× that the corrected swing is
+    √(1 − 0.36) of it; within 10 % of the scope's own it is an upper bound; faster than any swing through it, or a
+    single high sample, it is a glitch, not an edge (an impulse through the scope rises in IMPULSE_RULE/BW)."""
     tau = 1e-9
     t = np.arange(-20e-9, 40e-9, 0.05e-9)
-    x = 0.05 * np.tanh(t / tau)
+    x = 0.025 * (1 + np.tanh(t / tau))
     exact = 2 * math.atanh(0.8) * tau
-    e = M.edge_of(t, x, -5e-9)
-    assert e["t_meas"] == pytest.approx(exact, rel=0.02)
+    e = M.swing_of(t, x, -5e-9, 1e-3)
+    assert e["t_meas"] == pytest.approx(exact, rel=0.02) and e["peak"] == pytest.approx(0.05, rel=0.01)
     bw = M.SCOPE_RULE / (0.6 * exact)
-    e = M.edge_of(t, x, -5e-9, bw)
-    assert e["t"] == pytest.approx(exact * 0.8, rel=0.02) and not e["at_limit"]
-    e = M.edge_of(t, x, -5e-9, M.SCOPE_RULE / exact)
-    assert e["at_limit"] and e["t"] == e["t_meas"]
+    e = M.swing_of(t, x, -5e-9, 1e-3, bw)
+    assert e["t"] == pytest.approx(exact * 0.8, rel=0.02) and not e["at_limit"] and not e["glitch"]
+    e = M.swing_of(t, x, -5e-9, 1e-3, M.SCOPE_RULE / exact)
+    assert e["at_limit"] and e["t"] == e["t_meas"] and not e["glitch"]
+    assert not M.swing_of(t, x, -5e-9, 1e-3, M.SCOPE_RULE / (1.5 * exact))["glitch"]   # a spike can be this fast
+    assert M.swing_of(t, x, -5e-9, 1e-3, M.IMPULSE_RULE / (1.2 * exact))["glitch"]     # nothing through it is
     coarse = np.arange(-20e-9, 40e-9, 2e-9)
-    assert M.edge_of(coarse, 0.05 * np.tanh(coarse / tau), -5e-9)["sampled"]
+    assert M.swing_of(coarse, 0.025 * (1 + np.tanh(coarse / tau)), -5e-9, 1e-3)["sampled"]
+    spike = np.zeros(len(t))
+    spike[400] = 0.05
+    assert M.swing_of(t, spike, -5e-9, 1e-3)["glitch"]
+
+
+def test_reading_odd_files(tmp_path):
+    """Semicolons with decimal commas, units from the header (ms, mV), repeated time stamps averaged (no division
+    by a zero step), a second channel noted."""
+    p = tmp_path / "semi.csv"
+    rows = ["Time (ms);CH1 (mV);CH2 (mV)"] + [f"{k * 1e-6:.7f}".replace(".", ",") + f";{12000 + k % 3};1"
+                                               for k in range(200)]
+    p.write_text("\n".join(rows), encoding="utf-8")
+    cap = M.read_capture(p)
+    assert cap.t[1] - cap.t[0] == pytest.approx(1e-9, rel=1e-6) and cap.v[0] == pytest.approx(12.0)
+    assert any("channels" in n for n in cap.notes)
+    q = tmp_path / "dup.csv"
+    t = np.repeat(np.arange(100) * 1e-9, 2)
+    q.write_text("\n".join(f"{a},{b}" for a, b in zip(t, np.tile([1.0, 3.0], 100))), encoding="utf-8")
+    cap = M.read_capture(q)
+    assert len(cap.t) == 100 and np.allclose(cap.v, 2.0) and any("repeated" in n for n in cap.notes)
+    a = M.analyse_capture(cap, 200e6)
+    assert math.isfinite(a["dt"]) and a["dt"] == pytest.approx(1e-9)
+
+
+def test_ring_window_follows_its_decay(tmp_path):
+    """A short ring (80 MHz, Q 8: τ 32 ns) of 14 mV in 2 mV noise is found although the event's window runs on
+    for 300 ns of noise: the fit stops where the ring sinks into the noise."""
+    t, v = ringing_events(f=80e6, q=8.0, a=0.014, noise=2e-3, period=2e-6)
+    a = M.analyse_capture(M.read_capture(keysight(tmp_path / "s.csv", t, v)))
+    ring = a["events"][0]["ring"]
+    assert ring is not None and ring["f"] == pytest.approx(80e6, rel=0.05)
+    assert ring["t_to"] - ring["t_from"] < 200e-9
+
+
+def test_baseline_spikes_do_not_set_the_rate(tmp_path):
+    """The board's events (60 mV every 25 µs) among the source's own spikes (45 mV every 7 µs): with the source alone
+    as a baseline only the board's set the rate."""
+    dt = 0.5e-9
+    t = np.arange(0, 100e-6, dt)
+    rng = np.random.default_rng(2)
+
+    def spikes(period, a, start):
+        """A damped 60 MHz burst of height a every `period`."""
+        x = np.zeros(len(t))
+        for t0 in np.arange(start, t[-1], period):
+            m = (t >= t0) & (t < t0 + 200e-9)
+            x[m] += a * np.exp(-(t[m] - t0) / 20e-9) * np.sin(2 * math.pi * 60e6 * (t[m] - t0))
+        return x
+    source = spikes(7e-6, 0.045, 3e-6)
+    board = 12 + source + spikes(25e-6, 0.06, 1e-6) + rng.normal(0, 1e-3, len(t))
+    base = 12 + source + rng.normal(0, 1e-3, len(t))
+    cap = M.read_capture(keysight(tmp_path / "b.csv", t, board))
+    without = M.analyse_capture(cap)
+    assert without["rate"] > 80e3
+    with_base = M.analyse_capture(cap, baselines=(M.read_capture(keysight(tmp_path / "s.csv", t, base)),))
+    assert with_base["rate"] == pytest.approx(40e3, rel=0.02)
+
+
+def test_pulse_fit():
+    """A capture made from the model's event for a pulse (0.3 A for 5 ns, 1 ns edges): the fit takes a pulse, not
+    a step, its width within 40 % and its charge within 25 %."""
+    pt = parallel_rlc(r=2.0, l=1e-9, c=100e-12)
+    p = M.predict_event(pt, 1e-9, 0.3, scope_bw=200e6, width=5e-9)
+    t = np.arange(-30e-9, 300e-9, 0.25e-9)
+    x = np.interp(t, p["t"], p["v"], left=0.0) + np.random.default_rng(7).normal(0, 2e-4, len(t))
+    fit = M.fit_event(pt, t, x, 0.3, None, 200e6)
+    assert fit["width"] is not None and fit["width"] == pytest.approx(5e-9, rel=0.4)
+    assert fit["charge"] == pytest.approx(1.5e-9, rel=0.25)
+
+
+def test_a_failing_capture_is_an_error_view(monkeypatch):
+    """Whatever goes wrong comparing a capture is the view's error: the run keeps its results."""
+    from groundtruth.config.settings import ConverterSpec, MeasuredCapture
+
+    def boom(*a, **k):
+        """A comparison that fails."""
+        raise ZeroDivisionError("float division by zero")
+    monkeypatch.setattr(M, "_compare", boom)
+    spec = ConverterSpec(name="buck", rail="VIN", ground="GND", switch=["U1"], f_sw=550e3, i_out=0.3, v_in=12,
+                         v_out=5, measured=[MeasuredCapture("x.csv")])
+    res = SimpleNamespace(net="buck", error="", converters=[])
+    res.converters = [res]
+    views = M.measured_views(res, SimpleNamespace(base_dir=".", converters=[spec]))
+    assert len(views) == 1 and "ZeroDivisionError" in views[0].error
 
 
 def test_line_origins():
@@ -148,39 +235,60 @@ def test_fit_event_recovers_rise_and_current():
 
 
 def test_compare_end_to_end(tmp_path):
-    """A capture made from the model's own prediction at 2 ns, against a stage set to 10 ns: the rows line up, the
-    rise time suggested is ~2 ns and the edge current the one it was made with; a pulse every 25 µs at a 550 kHz
-    stage is flagged as skipping."""
+    """Captures made from the model's own prediction, against a stage set to 10 ns switching at their rate: at 5 ns
+    (slow enough for the 200 MHz scope to tell) the rise time suggested is ~5 ns and the edge current the one it was
+    made with; at 2 ns (near the scope's limit) rise times from below to above it explain it about as well, and the
+    view says what it fixes instead: di/dt, 0.2 A / 2 ns within the range. A 5 ns capture against a 550 kHz stage is
+    flagged as bursting, and no rise time is suggested from it."""
     from groundtruth.config.settings import ConverterSpec, MeasuredCapture, PROJECT_DIR
     pt = parallel_rlc(r=2.0, l=1e-9, c=100e-12)
-    pred = M.predict_event(pt, 2e-9, 0.2, scope_bw=200e6)
-    dt = M.PREDICT_DT * 5
-    tt = np.arange(-50e-6, 50e-6, dt)
-    vv = np.full(len(tt), 12.0) + np.random.default_rng(3).normal(0, 1e-3, len(tt))
-    for t0 in (-25e-6, 0.0, 25e-6):
-        k = (tt >= t0) & (tt < t0 + pred["t"][-1])
-        vv[k] += np.interp(tt[k] - t0, pred["t"], pred["v"] - pred["v"][-1])
     folder = tmp_path / PROJECT_DIR
     folder.mkdir()
-    keysight(folder / "edge.csv", tt, vv)
-    spec = ConverterSpec(name="buck", rail="VIN", ground="GND", switch=["U1"], f_sw=550e3, i_out=0.3, v_in=12,
-                         v_out=5, rise_time=10e-9, input_connector=["J1.2", "J1.1"],
-                         measured=[MeasuredCapture("edge.csv", load_a=0.2, scope_bw=200e6)])
+
+    def capture(rise):
+        """A capture of three events 25 µs apart at this rise time and 0.2 A, with 1 mV of noise."""
+        pred = M.predict_event(pt, rise, 0.2, scope_bw=200e6)
+        tt = np.arange(-50e-6, 50e-6, M.PREDICT_DT * 5)
+        vv = np.full(len(tt), 12.0) + np.random.default_rng(3).normal(0, 1e-3, len(tt))
+        for t0 in (-25e-6, 0.0, 25e-6):
+            k = (tt >= t0) & (tt < t0 + pred["t"][-1])
+            vv[k] += np.interp(tt[k] - t0, pred["t"], pred["v"] - pred["v"][-1])
+        name = f"edge_{rise * 1e9:g}ns.csv"
+        keysight(folder / name, tt, vv)
+        return name
     res = SimpleNamespace(net="buck", pin_transfer=pt, pulse_a=0.3, loop_nh=3.0, ringing=None, error="",
                           converters=[])
     res.converters = [res]
-    cfg = SimpleNamespace(base_dir=str(tmp_path), converters=[spec])
-    views = M.measured_views(res, cfg)
-    assert len(views) == 1 and not views[0].error
-    v = views[0]
-    rate = next(r for r in v.rows if r["what"] == "switching events")
-    assert rate["flag"]
+
+    def view(f_sw, name):
+        """The capture against a stage switching at f_sw."""
+        spec = ConverterSpec(name="buck", rail="VIN", ground="GND", switch=["U1"], f_sw=f_sw, i_out=0.3, v_in=12,
+                             v_out=5, rise_time=10e-9, input_connector=["J1.2", "J1.1"],
+                             measured=[MeasuredCapture(name, load_a=0.2, scope_bw=200e6)])
+        views = M.measured_views(res, SimpleNamespace(base_dir=str(tmp_path), converters=[spec]))
+        assert len(views) == 1 and not views[0].error, views[0].error
+        return views[0]
+    slow, fast = capture(5e-9), capture(2e-9)
+    v = view(40e3, slow)
+    assert not next(r for r in v.rows if r["what"] == "switching events")["flag"]
+    fit = v.predicted["fit"]
+    assert fit["width"] is None and fit["explained"] > 0.9
+    assert fit["i_edge"] == pytest.approx(0.2, rel=0.15)
     tr = [s for s in v.suggestions if s.startswith("rise_time")]
     assert tr, v.suggestions
     got = float(tr[0].split("→ ")[1].split("s")[0].replace("n", "e-9").replace("p", "e-12"))
-    assert got == pytest.approx(2e-9, rel=0.15)
-    assert any("0.2A" in s or "200mA" in s for s in v.suggestions), v.suggestions
-    assert M.view_text(v)[0].startswith("buck: edge.csv")
+    assert got == pytest.approx(5e-9, rel=0.2)
+    assert M.view_text(v)[0].startswith(f"buck: {slow}")
+    v = view(40e3, fast)
+    fit = v.predicted["fit"]
+    assert fit["explained"] > 0.9 and not [s for s in v.suggestions if s.startswith("rise_time")]
+    lo, hi = fit["near"]["rise"]
+    assert lo < 2e-9 < hi and fit["near"]["di_dt"][0] < 0.2 / 2e-9 < fit["near"]["di_dt"][1]
+    assert any("di/dt" in s for s in v.suggestions), v.suggestions
+    v = view(550e3, slow)
+    assert next(r for r in v.rows if r["what"] == "switching events")["flag"]
+    assert not [s for s in v.suggestions if s.startswith("rise_time")]
+    assert any("bursts" in s for s in v.suggestions)
 
 
 def test_settings_round_trip():

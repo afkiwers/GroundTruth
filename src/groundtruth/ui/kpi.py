@@ -211,9 +211,12 @@ def _fb_ripple(r) -> list[Kpi]:
 
 
 def _measured(m) -> list[Kpi]:
-    """A stage's capture against the model: the noise, the switching events, the edge, the fitted rise time and
-    edge current (amber when the fit explains under 60 % of the capture)."""
-    from ..analysis.measured import GOOD_FIT, _si
+    """A stage's capture against the model: the noise, the switching events, the first swing, how much of the event
+    the model explains (amber under 60 %), the current's slope the fit fixes and the excitation (a step or a
+    pulse)."""
+    from ..analysis.measured import GOOD_FIT, _range, _si
+    if m.error:
+        return [("capture", "error", m.error[:40], "warn", m.error)]
     c = m.capture
     out = [("noise", _si(c["noise"], "V"), "RMS between events", "",
             "the capture's noise where no switching event is (its standard deviation)")]
@@ -222,18 +225,30 @@ def _measured(m) -> list[Kpi]:
                     "the rate of the capture's switching events (well below f_sw: the controller skips pulses or "
                     "bursts at the capture's load)"))
     ev = c["events"][c["main"]] if c.get("events") else None
-    if ev and ev["edge"] and not c.get("coarse"):
-        e_ = ev["edge"]
-        out.append(("edge", ("≤ " if e_["at_limit"] else "") + _si(e_["t"], "s"),
-                    f"{_si(e_['t_meas'], 's')} as captured", "warn" if e_["at_limit"] else "",
-                    "the event's fastest swing, 10-90 %, the scope's own rise time (0.35/bandwidth) removed"))
+    sw = ev["swing"] if ev else None
+    if sw and not sw["glitch"] and not c.get("coarse"):
+        out.append(("first swing", _si(sw["peak"], "V"), _si(sw["t_meas"], "s") + " 10-90 % as captured", "warn" if sw["at_limit"] else "",
+                    "the event's first swing: its height and 10-90 % time from the baseline to its extreme, as the scope "
+                    "shows it (a spike through the scope: no rise time can be taken out of it; amber at the scope's "
+                    "limit)"))
     fit = (m.predicted or {}).get("fit")
     if fit is not None:
         status = "ok" if fit["explained"] >= GOOD_FIT else "warn"
-        out.append(("fitted rise", _si(fit["rise"], "s"), f"{fit['explained'] * 100:.0f} % explained", status,
-                    "the rise time with which the model's event between the pins matches the capture best"))
-        out.append(("fitted current", _si(fit["i_edge"], "A"), "at the captured edge", status,
-                    "the switched current that gives the capture's height with that rise time"))
+        near = fit["near"]
+        out.append(("explained", f"{fit['explained'] * 100:.0f} %", "of the event by the model", status,
+                    "how much of the captured event's energy the model's event explains at best (shifted, scaled, "
+                    "its rise time and a step or a pulse tried)"))
+        out.append(("di/dt", _range(*near["di_dt"], "A/ns"), "the current's slope", status,
+                    "the slope of the switched current the fits that explain about as well agree on: a short swing "
+                    "through the scope fixes it far better than the rise time and the current apart"))
+        if fit["width"] is None:
+            out.append(("excitation", "a step", _range(*near["i_edge"], "A") + " in " + _range(*near["rise"], "s"),
+                        status, "the switched current and its rise time (the range: about as good fits)"))
+        else:
+            out.append(("excitation", "a pulse", _range(*near["charge"], "C") + " in "
+                        + _range(*near["width"], "s"), status,
+                        "a short pulse of current, not a step: at light load the turn-on switches the switch "
+                        "node's charge, the inductor current starting from zero"))
     return out
 
 

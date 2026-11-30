@@ -1230,7 +1230,7 @@ def _converter_sweep(x, figs) -> str:
 def _measured(x, figs) -> str:
     """The article of one capture against its stage's model (analysis/measured.py): its figures, the rows measured
     against modelled, the suggestions, the event overlay and the capture's spectrum, the notes."""
-    from ..analysis.measured import _si
+    from ..analysis.measured import GOOD_FIT, _range, _si
     from .plots import draw_measured, draw_measured_spectrum
     body = [f"<article class='item' id='{_anchor('measured', f'{x.net} {x.file}')}'><header><h3>{e(x.net)}</h3>"
             f"<span class='what'>{e(x.file)}</span></header>"]
@@ -1242,9 +1242,12 @@ def _measured(x, figs) -> str:
              _kpi("Events", _si(c["rate"], "Hz") if c.get("rate") else str(len(c["events"])),
                   "switching rate" if c.get("rate") else f"in {_si(c['span'], 's')}")]
     if fit is not None:
-        cards.append(_kpi("Fitted rise", _si(fit["rise"], "s"), f"{fit['explained'] * 100:.0f} % explained",
-                          "ok" if fit["explained"] >= 0.6 else "warn"))
-        cards.append(_kpi("Fitted current", _si(fit["i_edge"], "A"), "at the captured edge"))
+        status = "ok" if fit["explained"] >= GOOD_FIT else "warn"
+        cards.append(_kpi("Explained", f"{fit['explained'] * 100:.0f} %", "of the event by the model", status))
+        cards.append(_kpi("di/dt", _range(*fit["near"]["di_dt"], "A/ns"), "the current's slope", status))
+        cards.append(_kpi("Excitation", "a step" if fit["width"] is None else "a pulse",
+                          _range(*fit["near"]["i_edge"], "A") + " in " + _range(*fit["near"]["rise"], "s")
+                          if fit["width"] is None else _range(*fit["near"]["charge"], "C"), status))
     body.append(_kpis(cards))
     rows = [f"<tr><td>{e(r['what'])}</td><td>{e(r['measured'])}</td><td>{e(r['model'])}</td>"
             f"<td>{'differs' if r['flag'] else ''}</td></tr>" for r in x.rows]

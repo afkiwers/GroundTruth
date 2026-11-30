@@ -387,8 +387,8 @@ def test_converters_form_explains_its_fields_scrolls_and_keeps_what_it_does_not_
 
 def test_the_converters_form_keeps_each_scope_captures_details(app, conv_frame):
     """Scope captures (analysis/measured.py) on the form: their file names; Update with one more file keeps the first
-    one's details from the settings (its baseline and scope bandwidth) and adds the new one plain; a file taken off
-    the list is dropped."""
+    one's details from the settings (its baseline and scope bandwidth) and gives the new one the same set-up (the
+    same scope and probe, most likely); a file taken off the list is dropped."""
     from dataclasses import replace
     from types import SimpleNamespace as NS
     from groundtruth.config.settings import MeasuredCapture
@@ -418,8 +418,9 @@ def test_the_converters_form_keeps_each_scope_captures_details(app, conv_frame):
     run_steps(app, f, [check])
     assert got["added"] == [MeasuredCapture("a.csv")]
     assert got["shown"] == "a.csv"
-    assert got["two"] == [MeasuredCapture("a.csv", baseline="s.csv", scope_bw=200e6), MeasuredCapture("b.csv")]
-    assert got["one"] == [MeasuredCapture("b.csv")]
+    kept = MeasuredCapture("b.csv", baseline="s.csv", scope_bw=200e6)
+    assert got["two"] == [MeasuredCapture("a.csv", baseline="s.csv", scope_bw=200e6), kept]
+    assert got["one"] == [kept]
 
 
 def test_the_conducted_class_choice_follows_the_standard_as_in_webench(app, conv_frame):

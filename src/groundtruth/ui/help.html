@@ -395,23 +395,32 @@ resistance).</p>
 <hr><a name="measured"></a><h3>Measured against the model: scope captures</h3>
 <p>A scope capture of a stage's input (the voltage between the input connector's pins) is compared with the model in
 a <b>measured</b> view of its own on the Results tab, one per capture named in <b>Scope captures</b> (CSV files in
-the board's groundtruth/ folder: Keysight's export, or two columns time (s) and voltage (V)). In the settings file
-each capture can say more: <code>measured: [{file: edge.csv, baseline: supply.csv, probe_check: probe.csv, load_a:
-0.3, scope_bw: 200MHz, adc_rate: 2G}]</code>.</p>
+the board's groundtruth/ folder: Keysight's export, or columns of time and voltage, commas or semicolons, the units
+from the header). In the settings file each capture can say more: <code>measured: [{file: edge.csv, baseline:
+supply.csv, probe_check: probe.csv, load_a: 0.3, scope_bw: 200MHz, adc_rate: 2G}]</code>. A capture added on the
+form takes the first one's set-up (pins, baseline, probe check, scope bandwidth, ADC rate).</p>
 <ul>
 <li><b>From the capture</b>: the switching events and their rate (far below the stage's frequency: the controller
-  bursts or skips pulses at the capture's load, which the model doesn't), the noise between them, each event's
-  peaks, its fastest 10-90 % swing (the <b>edge</b> tile, the scope's own rise time 0.35/bandwidth removed; amber
-  when it is at the scope's limit) and a ring after it when one clears the noise. Captures sampled coarser than
-  2 ns give the rate and the ripple only.</li>
-<li><b>Not the board's</b>: the spectrum (lower plot) marks lines red that are the scope's own (multiples of 1/16 of
+  bursts or skips pulses at the capture's load, which the model doesn't; spikes no larger than the baseline's own
+  are not counted), the noise between them, the largest event's peaks, its <b>first swing</b> (from the baseline to
+  the first excursion's extreme: its height and 10-90 % time, the scope's own rise time 0.35/bandwidth removed;
+  amber when it is at the scope's limit, and not read at all when it is faster than the scope can show: a glitch)
+  and a ring after it when one clears the noise. Captures sampled coarser than 2 ns give the rate and the ripple
+  only; samples at the record's top or bottom are flagged as clipped.</li>
+<li><b>Not the board's</b>: the spectrum (lower panel) marks lines red that are the scope's own (multiples of 1/16 of
   the ADC rate), FM radio picked up by the leads, or in the <b>baseline</b> (the supply alone) or <b>probe check</b>
   (the tip on its own ground at the same spot, the board running). A probe's ground lead and cable ring in the tens
   of MHz: a ring in a capture is the board's only once a probe check doesn't show it.</li>
-<li><b>The model's event</b> (upper plot, blue): what the stage's solves put between the input pins at one edge of
+<li><b>The model's event</b> (upper panel, blue): what the stage's solves put between the input pins at one edge of
   the stage's pulse current (or <code>load_a</code>) rising in its <b>Edge time</b>, through the scope's bandwidth.
-  <b>Fitted</b> (dashed): the rise time and current that match the capture best, over the whole event or, when
-  only that matches, its first swing. The tiles give both; the summary suggests the edge time to set.</li>
+  <b>Fitted</b> (dashed): the excitation that matches the capture best, shifted and scaled onto it: a step (the
+  edge switches the load current) or a short pulse (at light load the inductor current starts from zero each cycle
+  and the turn-on switches only the switch node's charge). The <b>explained</b> tile says how much of the event
+  that is (amber under 60 %: something in the capture the model's pins don't show, such as the probe's ring).</li>
+<li><b>What it fixes</b>: a short swing seen through a scope pins down the current's slope (the <b>di/dt</b> tile)
+  far better than the rise time and the current apart; where many rise times explain it about as well, that is
+  what the table says. An edge time is suggested only when the fit is good, a step, and narrow. The table beside
+  the plots gives measured against modelled, the suggestions with their arithmetic and the notes.</li>
 </ul>
 <hr><a name="convsweep"></a><h3>Operating-point sweep: input voltage and load current</h3>
 <p>A power stage is designed for a range: an input from a battery's empty to its full voltage, a load from standby

@@ -184,9 +184,22 @@ BUTTON_TIPS = {
 
 def keep_captures(new: list, old: list) -> list:
     """The form's scope captures (file names only) with each one's details (pins, baseline, scope bandwidth...) kept
-    from the stage's entry of the same file; a new file is a plain entry."""
+    from the stage's entry of the same file; a new file takes the set-up of the stage's first entry (its pins,
+    baseline, probe check, scope bandwidth and ADC rate: most likely the same scope and probe), not its load or
+    note."""
+    from dataclasses import replace
     by_file = {m.file: m for m in old}
-    return [by_file.get(m.file, m) for m in new]
+    first = old[0] if old else None
+
+    def entry(m):
+        """The kept entry, or a new one with the first one's set-up."""
+        if m.file in by_file:
+            return by_file[m.file]
+        if first is None:
+            return m
+        return replace(m, pins=list(first.pins), baseline=first.baseline, probe_check=first.probe_check,
+                       scope_bw=first.scope_bw, adc_rate=first.adc_rate)
+    return [entry(m) for m in new]
 
 
 def _switches(c: ConverterSpec) -> str:
