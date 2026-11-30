@@ -1247,7 +1247,8 @@ def _measured(x, figs) -> str:
         cards.append(_kpi("di/dt", _range(*fit["near"]["di_dt"], "A/ns"), "the current's slope", status))
         cards.append(_kpi("Excitation", "a step" if fit["width"] is None else "a pulse",
                           _range(*fit["near"]["i_edge"], "A") + " in " + _range(*fit["near"]["rise"], "s")
-                          if fit["width"] is None else _range(*fit["near"]["charge"], "C"), status))
+                          if fit["width"] is None else _range(*fit["near"]["charge"], "C") + " in "
+                          + _range(*fit["near"]["width"], "s"), status))
     body.append(_kpis(cards))
     rows = [f"<tr><td>{e(r['what'])}</td><td>{e(r['measured'])}</td><td>{e(r['model'])}</td>"
             f"<td>{'differs' if r['flag'] else ''}</td></tr>" for r in x.rows]

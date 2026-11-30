@@ -368,7 +368,7 @@ def _run(args, simulate: bool) -> int:
                     from types import SimpleNamespace
                     from .analysis.measured import measured_views, view_text
                     for v in measured_views(SimpleNamespace(converters=converters), cfg):
-                        print("\n".join(view_text(v)))
+                        print("\n".join(view_text(v) + [f"    · {n}" for n in v.notes]))
                 for b in bridges:
                     print("\n".join(formats.bridge_text(b)))
                 if thermal is not None:

@@ -2922,7 +2922,7 @@ def measured_lines(m, width_in: float, size: float = FS_TICK) -> list[str]:
     the notes): its table, what it suggests, why."""
     import textwrap
     from ..analysis.measured import view_text
-    chars = max(30, int(width_in / (0.6 * size / 72)))     # a monospaced character is ~0.6 em wide
+    chars = max(30, int(width_in / (0.66 * size / 72)))    # a monospaced character is ~0.6 em wide, and some margin
     out = []
     for line in view_text(m) + [f"  · {n}" for n in m.notes]:
         lead = len(line) - len(line.lstrip()) + 2      # continuation lines indented under the line's text

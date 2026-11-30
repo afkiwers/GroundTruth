@@ -240,7 +240,7 @@ def swing_of(t: np.ndarray, x: np.ndarray, t0: float, thr: float, scope_bw: Opti
     its first excursion, the 10-90 % time (interpolated) and that time with the scope's own removed in quadrature
     [Johnson 1993]. {t_meas, t, peak (signed), t_peak, end (where it crosses back), t_scope, at_limit (within 10 % of
     the scope's own: an upper bound), glitch (faster than GLITCH × an impulse through the scope, IMPULSE_RULE/BW:
-    faster than anything the scope can show; or under three samples above
+    faster than anything the scope can show; or a single sample above
     half its height: not an edge), sampled (the spacing over a third of it)}; None without a swing."""
     lobe = first_lobe(t, x, t0, thr)
     if lobe is None:
@@ -265,7 +265,7 @@ def swing_of(t: np.ndarray, x: np.ndarray, t0: float, thr: float, scope_bw: Opti
     t_scope = SCOPE_RULE / scope_bw if scope_bw else 0.0
     wide = int(np.sum(np.abs(x[start:end + 1]) > 0.5 * a))
     # a spike never reaches a plateau, so it rises faster than the scope's step rise; an impulse is the limit
-    glitch = wide < 3 or (bool(scope_bw) and t_meas < GLITCH * IMPULSE_RULE / scope_bw)
+    glitch = wide < 2 or (bool(scope_bw) and t_meas < GLITCH * IMPULSE_RULE / scope_bw)
     at_limit = bool(scope_bw) and not glitch and t_meas <= 1.1 * t_scope
     t_true = math.sqrt(max(t_meas ** 2 - t_scope ** 2, 0.0)) if not at_limit else t_meas
     return {"t_meas": t_meas, "t": t_true, "peak": peak, "t_peak": float(t[ext]), "end": float(t[end]),
@@ -664,7 +664,10 @@ def fit_event(pin_transfer: list, t_m: np.ndarray, x_m: np.ndarray, i_edge: floa
                     "di_dt": span_of(lambda f_: i_edge * abs(f_["scale"]) / f_["rise"])}
     if best["width"] is not None:
         best["near"]["charge"] = span_of(lambda f_: i_edge * abs(f_["scale"]) * f_["width"])
-        best["near"]["width"] = span_of(lambda f_: f_["width"])
+        # the widths are a geometric grid: the best is known to within half a step either way
+        step = math.sqrt(WIDTHS[2] / WIDTHS[1])
+        lo_w, hi_w = span_of(lambda f_: f_["width"])
+        best["near"]["width"] = (lo_w / step, hi_w * step)
     widths = [w for w in WIDTHS if w is not None]
     best["at_end"] = best["rise"] in (RISES[0], RISES[-1]) or best["width"] in (widths[0], widths[-1])
     return best
