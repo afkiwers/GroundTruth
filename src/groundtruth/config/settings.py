@@ -1600,7 +1600,7 @@ def config_from_data(data: Any) -> Config:
             if isinstance(receivers, str):
                 receivers = [receivers]
             spec = NetSpec(
-                name=str(name), driver=str(driver), receivers=[str(x) for x in receivers],
+                name=str(name), driver=str(driver), receivers=list(dict.fromkeys(str(x) for x in receivers)),   # a pin once: a part's pads of one number
                 freq=_num(n.get("freq"), f"{where}.freq", "Hz"),
                 rise_time=_num(n.get("rise_time"), f"{where}.rise_time", "s"),
                 amplitude_v=_num(n.get("amplitude_v", 3.3), f"{where}.amplitude_v", "V"),

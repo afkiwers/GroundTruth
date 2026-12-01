@@ -489,7 +489,8 @@ class NetsPanel(SelectableRows, wx.Panel):
         from ..analysis.route import signal_nets
         group = (signal_nets(self.board, self.settings.config, net, self._through()) if net in self.board.nets
                  else {net})
-        return sorted(p.pin for p in self.board.pads() if p.net in group)
+        # a pin once: a connector or a part can have many pads of one number (a binding post's ring of pads)
+        return sorted({p.pin for p in self.board.pads() if p.net in group})
 
     def on_net(self, _=None, keep: bool = False):
         """The pins of the net and of the nets its series parts (and Pass through) lead to. keep: the driver and
