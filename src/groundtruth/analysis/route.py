@@ -736,24 +736,35 @@ def path_chain(board: Board, config: Config, spec) -> PathChain:
     """The path of a NetSpec as find_route follows it (to its first receiver; the receivers share the path up to
     their net), with the shunt parts to reference nets along it. Board-only (no solver model): a few milliseconds
     per path; the tab computes it off the GUI thread."""
-    chain = PathChain(spec.driver, [], list(spec.receivers))
-    if not spec.receivers:
+    # each receiver pin once: a part's many pads of one number (a binding post) are one pin, one leg
+    receivers = list(dict.fromkeys(spec.receivers))
+    chain = PathChain(spec.driver, [], receivers)
+    if not receivers:
         chain.error = "no receiver"
         return chain
-    try:
-        route = find_route(board, config, spec.name, spec.driver, spec.receivers[0], spec.through)
-    except RouteError as e:
-        chain.error = str(e).split(" (")[0]                     # the first clause: what is missing
+    # the main leg to the first receiver that routes: one that can't (a pin no longer on the board) is a leg error,
+    # not the whole chain's
+    # (chain.receivers keeps them all, in their order: a stale one stays visible)
+    route, receivers = None, list(receivers)
+    while receivers:
+        try:
+            route = find_route(board, config, spec.name, spec.driver, receivers[0], spec.through)
+            break
+        except RouteError as e:
+            chain.leg_errors.append((receivers.pop(0), str(e).split(" (")[0]))   # the first clause: what is missing
+    if route is None:
+        chain.error = (chain.leg_errors[0][1] if len(chain.leg_errors) == 1 else
+                       "; ".join(f"{rx}: {why}" for rx, why in chain.leg_errors))
         return chain
     chain.parts = [_part_text(board, config, r) for r in route.parts]
     chain.shunts = [f"{_part_text(board, config, fp.reference)} to {ret.net}"
                     for fp, _, _, ret in shunt_parts(board, config, route, set(config.reference_nets))]
     # the circuit for the schematic, to the first receiver and then to each other one (the user, 2026-11-26: "it
     # only shows one input, u13C is connected to U7.12 and uses another OPA in subtraction/amplification mode")
-    main = _leg_of(board, config, route, spec.receivers[0])
+    main = _leg_of(board, config, route, receivers[0])
     chain.nets, chain.series, chain.branch_parts = main.nets, main.series, main.branch_parts
     chain.branches = _branch_text(chain.branch_parts)
-    for rx in spec.receivers[1:]:
+    for rx in receivers[1:]:
         try:
             other = find_route(board, config, spec.name, spec.driver, rx, spec.through)
         except RouteError as e:

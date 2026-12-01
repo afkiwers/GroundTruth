@@ -758,3 +758,22 @@ def test_a_path_through_one_channel_of_a_quad_op_amp_stays_on_that_channel(tmp_p
     labelled = loads_board(g.text(), "quadl.kicad_pcb")
     found = [d.spec for d in detect_nets(labelled, Config(), 0) if d.spec.driver == "U2.1"]
     assert len(found) == 1 and found[0].receivers == ["U7.1"], [(s.name, s.receivers) for s in found]
+
+
+def test_a_receiver_listed_twice_or_missing_does_not_break_the_chain(tmp_path):
+    """A part with many pads of one number (a binding post's ring of pads) gave the receiver pin once per pad: the
+    chain drew a leg for each (the user, of a LISN: "some weird loop happening"). Each pin is one leg now, also when
+    a settings file lists it many times; a receiver no longer on the board (a stale one listed first) is a leg error,
+    not the whole chain's."""
+    from conftest import make
+    from boardgen import opamp_path_board
+    from groundtruth.analysis.route import path_chain
+    from groundtruth.config.settings import NetSpec
+    spec = NetSpec("SIG_A", "U1.1", ["U2.1"], 20e6, 1e-9, through=["R2"])
+    board, sc, _ = make(tmp_path, opamp_path_board(r_after="4k7", Gain="2"), "amp", nets=(spec,))
+    c = path_chain(board, sc.config, NetSpec("SIG_A", "U1.1", ["U9.1", "U2.1", "U2.1", "U2.1"], 20e6, 1e-9,
+                                             through=["R2"]))
+    assert not c.error and c.receivers == ["U9.1", "U2.1"] and not c.legs, (c.error, c.receivers, c.legs)
+    assert [rx for rx, _ in c.leg_errors] == ["U9.1"]
+    none = path_chain(board, sc.config, NetSpec("SIG_A", "U1.1", ["U9.1", "U8.1"], 20e6, 1e-9, through=["R2"]))
+    assert none.receivers == ["U9.1", "U8.1"] and "U9.1" in none.error and "U8.1" in none.error
