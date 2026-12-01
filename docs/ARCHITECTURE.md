@@ -1470,6 +1470,24 @@ D = ½). L·di/dt is at the peak current, and the main switch's overlap loss at 
   panels on one current axis: efficiency, losses stacked by cause) and `draw_efficiency_breakdown`; tiles
   `kpi._efficiency`; text `formats.efficiency_text` (also in converter_text); the report's part "Efficiency".
   Tests: tests/test_efficiency.py (each term against its closed form).
+- **Measured against the model** (`analysis/measured.py`, 2026-11-30, branch `measured-waveform` [A139] [A140]; the
+  user, with scope captures of a buck's input: "Can we improve our results based on this?"). `finish_converter`
+  keeps `res.pin_transfer` ([f, re, im], V per A of loop current between the input connector's pins: the LISN
+  branch's current times its impedance, the conducted run's solves below LOOP_F_LO and the board-wide model's above,
+  its LISN index `setup.cavity_lisn`). The captures (`ConverterSpec.measured`, `MeasuredCapture`) are read where the
+  result is shown (`measured_views` from result_views / render_html / the CLI's text), never on a server, and a
+  capture that fails is a view with its error (`compare` catches everything: a capture never costs a run its
+  results): events (a baseline's spikes don't set the rate), the first swing (scope bandwidth removed; a glitch
+  faster than an impulse through the scope), ring (fitted until it sinks into the noise), ripple, clipping, lines
+  not the board's. `PinResponse` holds the pins' fitted response on the inverse FFT's grid once (taper, hot-loop
+  ringing, the scope's delayed Gaussian); `event()` drives it with a ramp step or a pulse (numerical Laplace
+  inversion on σ + jω); `fit_event` scans 17 rise times × a step and 11 pulse widths, shift and least-squares scale,
+  and keeps the range of near-best fits (di/dt is what a scope-limited swing fixes). A `MeasuredView` (kind
+  "measured", `CURVE_KINDS`): `plots.draw_measured` (the event, with `spectrum=True` the spectrum under it: the
+  Results tab) / `draw_measured_spectrum` / `draw_measured_table` (canvas2: the rows, suggestions, notes as text),
+  `kpi._measured`, `view_text`, the report's part "Measured", the Converters panel's Scope captures field
+  (`keep_captures` keeps each file's details on Update and gives a new file the first one's set-up). Tests:
+  tests/test_measured.py; on a board: tools/dev/measured_check.py.
 ## Radiated limits and spread spectrum (2026-10-16, branch `weak-spots`)
 - `emi/radiation.RadiatedLimit` (settings `analysis: radiated_limit`, `config.settings._radiated_limit`): a user
   curve (log-f linear between points, NaN outside), its distance and bandwidth table (`MIL461_RBW` = MIL-STD-461G

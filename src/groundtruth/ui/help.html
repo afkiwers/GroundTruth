@@ -392,6 +392,36 @@ resistance).</p>
   model's curves, and a tile gives the largest difference. The file is read on the computer that shows the result,
   so it also works with a compute server.</li>
 </ul>
+<hr><a name="measured"></a><h3>Measured against the model: scope captures</h3>
+<p>A scope capture of a stage's input (the voltage between the input connector's pins) is compared with the model in
+a <b>measured</b> view of its own on the Results tab, one per capture named in <b>Scope captures</b> (CSV files in
+the board's groundtruth/ folder: Keysight's export, or columns of time and voltage, commas or semicolons, the units
+from the header). In the settings file each capture can say more: <code>measured: [{file: edge.csv, baseline:
+supply.csv, probe_check: probe.csv, load_a: 0.3, scope_bw: 200MHz, adc_rate: 2G}]</code>. A capture added on the
+form takes the first one's set-up (pins, baseline, probe check, scope bandwidth, ADC rate).</p>
+<ul>
+<li><b>From the capture</b>: the switching events and their rate (far below the stage's frequency: the controller
+  bursts or skips pulses at the capture's load, which the model doesn't; spikes no larger than the baseline's own
+  are not counted), the noise between them, the largest event's peaks, its <b>first swing</b> (from the baseline to
+  the first excursion's extreme: its height and 10-90 % time, the scope's own rise time 0.35/bandwidth removed;
+  amber when it is at the scope's limit, and not read at all when it is faster than the scope can show: a glitch)
+  and a ring after it when one clears the noise. Captures sampled coarser than 2 ns give the rate and the ripple
+  only; samples at the record's top or bottom are flagged as clipped.</li>
+<li><b>Not the board's</b>: the spectrum (lower panel) marks lines red that are the scope's own (multiples of 1/16 of
+  the ADC rate), FM radio picked up by the leads, or in the <b>baseline</b> (the supply alone) or <b>probe check</b>
+  (the tip on its own ground at the same spot, the board running). A probe's ground lead and cable ring in the tens
+  of MHz: a ring in a capture is the board's only once a probe check doesn't show it.</li>
+<li><b>The model's event</b> (upper panel, blue): what the stage's solves put between the input pins at one edge of
+  the stage's pulse current (or <code>load_a</code>) rising in its <b>Edge time</b>, through the scope's bandwidth.
+  <b>Fitted</b> (dashed): the excitation that matches the capture best, shifted and scaled onto it: a step (the
+  edge switches the load current) or a short pulse (at light load the inductor current starts from zero each cycle
+  and the turn-on switches only the switch node's charge). The <b>explained</b> tile says how much of the event
+  that is (amber under 60 %: something in the capture the model's pins don't show, such as the probe's ring).</li>
+<li><b>What it fixes</b>: a short swing seen through a scope pins down the current's slope (the <b>di/dt</b> tile)
+  far better than the rise time and the current apart; where many rise times explain it about as well, that is
+  what the table says. An edge time is suggested only when the fit is good, a step, and narrow. The table beside
+  the plots gives measured against modelled, the suggestions with their arithmetic and the notes.</li>
+</ul>
 <hr><a name="convsweep"></a><h3>Operating-point sweep: input voltage and load current</h3>
 <p>A power stage is designed for a range: an input from a battery's empty to its full voltage, a load from standby
 to full. The Converters tab's <b>Sweep</b> group runs the stage at other operating points with every
@@ -508,7 +538,8 @@ controller's datasheet: how fast the sweep runs against the EMI receiver's bandw
 decides how much the reading drops (a slow sweep hardly lowers it, a fast one by several dB), so there is no safe
 default; the field's grey hint says so when triangle is chosen. <b>Q_g</b>, <b>Gate drive (V)</b>, <b>Controller
 I_q (A)</b>, <b>Efficiency currents (A)</b> and <b>Measured efficiency</b> feed the efficiency sweep (<a
-href="#efficiency">Efficiency over load current</a>). <b>Sweep V in (V)</b>, <b>Sweep I out (A)</b> and <b>Sweep outputs</b> run the stage at other operating points with every Simulate (<a href="#convsweep">Operating-point sweep</a>). <b>Interleave group</b> and <b>Phase (°)</b> mark
+href="#efficiency">Efficiency over load current</a>). <b>Scope captures</b> names CSVs of the stage's input taken
+with a scope, compared with the model (<a href="#measured">Measured against the model</a>). <b>Sweep V in (V)</b>, <b>Sweep I out (A)</b> and <b>Sweep outputs</b> run the stage at other operating points with every Simulate (<a href="#convsweep">Operating-point sweep</a>). <b>Interleave group</b> and <b>Phase (°)</b> mark
 the phases of one controller (<a href="#interleave">Interleaved stages</a> below). The <b>Load step</b> section sets the step Simulate answers (<a href="#loadstep">Load step</a>); <b>Power tree…</b> draws the board's power as a flow chart (<a href="#pdn">Power integrity</a>). The buttons are those of the Signal paths
 tab, and the rows show in KiCad the same way: clicking a row selects the stage's switches and hot-loop capacitors
 and highlights its switch node (<b>Zoom KiCad to the selected power stages</b> also zooms). KiCad shows the row

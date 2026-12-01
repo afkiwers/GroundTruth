@@ -105,6 +105,14 @@ def main() -> int:
         from groundtruth.config.settings import settings_path
         settings_path(board).parent.mkdir(exist_ok=True)
         shutil.copy2(args.settings, settings_path(board))
+        # the files the settings name next to them (scope captures, measured efficiency): CSVs in its folder's
+        # subfolders other than the history come along
+        src = Path(args.settings).parent
+        for f in src.rglob("*.csv"):
+            if "history" not in f.relative_to(src).parts:
+                dest = settings_path(board).parent / f.relative_to(src)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dest)
     import wx
     from groundtruth.ui import theme
     app = wx.App(False)

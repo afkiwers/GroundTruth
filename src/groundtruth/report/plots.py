@@ -2806,3 +2806,136 @@ def draw_efficiency_breakdown(fig: Figure, e) -> None:
     header = _title_and_key(ax, f"{e.net}: loss at {e.currents[k]:.3g} A by cause, {total:.3g} W in all",
                             w_in - left_in - 0.25)
     _adjust(fig, left_in, 0.25, 0.10 + _lh(FS_TICK) + 0.08 + _lh(FS_TEXT), header + 0.06)
+
+
+def _measured_event(ax, m) -> str:
+    """A capture's largest event against the model's at the same pins into `ax` (see draw_measured); its title."""
+    from ..analysis.measured import _range, _si
+    win, rec = m.capture.get("window"), m.capture.get("record")
+    ax.grid(True, alpha=0.3)
+    ax.tick_params(labelsize=FS_TICK)
+    ax.set_ylabel("between the pins (mV)", fontsize=FS_TEXT)
+    if win is None or m.capture.get("coarse"):
+        # no event, or sampled too coarsely for one's shape: the whole record, its events marked (the rate)
+        t, x = rec
+        ax.plot(t * 1e6, x * 1e3, color="#444444", lw=0.9, label=f"measured ({m.file})")
+        for ev in m.capture.get("events", ()):
+            ax.axvline(ev["t0"] * 1e6, color=PDN_COLOURS[1], lw=0.8, ls=":")
+        ax.set_xlabel("time (µs; dotted: the switching events)", fontsize=FS_TEXT)
+        why = "no switching event" if win is None else "sampled too coarsely for an event's shape"
+        return f"{m.net}: the capture, DC removed ({why})"
+    t, x = win
+    ax.plot(t * 1e9, x * 1e3, color="#444444", lw=1.3, label=f"measured ({m.file})")
+    pr = m.predicted
+    if pr is not None:
+        ev = pr["event"]
+        ax.plot((pr["t"] - ev["t0"]) * 1e9, pr["v"] * 1e3, color=PDN_COLOURS[0], lw=1.2,
+                label=f"model: {_si(pr['i_edge'], 'A')} rising in {_si(pr['rise_time'], 's')}")
+        fit = pr.get("fit")
+        if fit is not None and pr.get("best") is not None:
+            b = pr["best"]
+            what = (f"a step, di/dt {_range(*fit['near']['di_dt'], 'A/ns')}" if fit["width"] is None else
+                    f"a pulse of {_si(fit['charge'], 'C')}")
+            ax.plot(b[0] * 1e9, b[1] * 1e3, color=PDN_COLOURS[1], lw=1.2, ls="--",
+                    label=f"model fitted: {what} ({fit['explained'] * 100:.0f} % explained)")
+    ax.axhline(0, color="#888888", lw=0.6)
+    ax.set_xlim(float(t[0]) * 1e9, float(t[-1]) * 1e9)
+    ax.set_xlabel("time from the event (ns)", fontsize=FS_TEXT)
+    return f"{m.net}: the captured event against the model, DC removed"
+
+
+def _measured_spectrum(ax, m) -> str:
+    """A capture's spectrum into `ax` (see draw_measured_spectrum); its title."""
+    f, db = m.capture["spectrum"]
+    keep = f > 0
+    ax.semilogx(f[keep], db[keep], color="#444444", lw=0.7)
+    for ln in m.capture.get("lines", ()):
+        colour = "#d62728" if ln["origin"] else "#000000"
+        ax.plot([ln["f"]], [ln["dbv"]], marker="v", color=colour, ms=6, ls="none")
+    ax.grid(True, which="both", alpha=0.3)
+    ax.tick_params(labelsize=FS_TICK)
+    ax.set_xlabel("frequency (Hz; ▼ red: not the board's, black: a line to look at)", fontsize=FS_TEXT)
+    ax.set_ylabel("dBV", fontsize=FS_TEXT)
+    return f"{m.net}: the capture's spectrum"
+
+
+def _measured_blank(fig: Figure, m, what: str) -> bool:
+    """Writes the view's error (or `what` is missing) across an empty figure; True when it did."""
+    if m.error or not m.capture:
+        ax = fig.add_subplot(111)
+        ax.text(0.5, 0.5, m.error or what, ha="center", va="center", transform=ax.transAxes, fontsize=FS_TEXT,
+                wrap=True)
+        ax.set_axis_off()
+        return True
+    return False
+
+
+def draw_measured(fig: Figure, m, spectrum: bool = False) -> None:
+    """A stage's captured event against the model's at the same pins (analysis/measured.MeasuredView): the capture's
+    largest event (its median removed, its start at 0), the model's at the stage's rise time and edge current, and,
+    when the fit found one, the model's best excitation (a step or a pulse), scaled and shifted onto the capture. A
+    coarse capture or one without an event: the whole record, its events marked. spectrum: the capture's spectrum in
+    a panel under it (the Results tab: one figure for the plots, the table beside)."""
+    fig.clear()
+    if _measured_blank(fig, m, "no capture"):
+        return
+    w_in, h_in = fig.get_size_inches()
+    left_in, right_in = _lh(FS_TEXT) + _width_in("-100.0", FS_TICK) + 0.24, 0.25
+    bottom_in = 0.10 + _lh(FS_TICK) + 0.08 + _lh(FS_TEXT)
+    has_spec = spectrum and m.capture.get("spectrum") is not None and len(m.capture["spectrum"][0])
+    if not has_spec:
+        ax = fig.add_subplot(111)
+        header = _title_and_key(ax, _measured_event(ax, m), w_in - left_in - right_in)
+        _adjust(fig, left_in, right_in, bottom_in, header + 0.06)
+        return
+    ax = fig.add_axes((0, 0, 1, 1))
+    ax2 = fig.add_axes((0, 0, 1, 1))
+    head1 = _title_and_key(ax, _measured_event(ax, m), w_in - left_in - right_in)
+    head2 = _title_and_key(ax2, _measured_spectrum(ax2, m), w_in - left_in - right_in)
+    split = 0.42 * h_in                                     # the spectrum's share of the height, from the bottom
+    x0, x1 = left_in / w_in, max(1 - right_in / w_in, left_in / w_in + 0.1)
+
+    def box(lo_in, hi_in):
+        """An axes' rectangle between two heights (inches from the bottom), never empty."""
+        lo, hi = lo_in / h_in, hi_in / h_in
+        return (x0, lo, x1 - x0, max(hi - lo, 0.05))
+    ax.set_position(box(split + bottom_in, h_in - head1 - 0.06))
+    ax2.set_position(box(bottom_in, split - head2 - 0.06))
+
+
+def draw_measured_spectrum(fig: Figure, m) -> None:
+    """The capture's spectrum (the scope's own FFT when the file has one) with its narrow lines marked: red the ones
+    that are not the board's (the scope's ADC, FM broadcast, the baseline's), black the others."""
+    fig.clear()
+    spec = (m.capture or {}).get("spectrum")
+    if _measured_blank(fig, m, "no spectrum") or spec is None or not len(spec[0]):
+        return
+    ax = fig.add_subplot(111)
+    w_in, _ = fig.get_size_inches()
+    left_in, right_in = _lh(FS_TEXT) + _width_in("-100", FS_TICK) + 0.24, 0.25
+    header = _title_and_key(ax, _measured_spectrum(ax, m), w_in - left_in - right_in)
+    _adjust(fig, left_in, right_in, 0.10 + _lh(FS_TICK) + 0.08 + _lh(FS_TEXT), header + 0.06)
+
+
+def measured_lines(m, width_in: float, size: float = FS_TICK) -> list[str]:
+    """The comparison as text lines no wider than width_in in a monospaced font at `size` (measured.view_text, then
+    the notes): its table, what it suggests, why."""
+    import textwrap
+    from ..analysis.measured import view_text
+    chars = max(30, int(width_in / (0.66 * size / 72)))    # a monospaced character is ~0.6 em wide, and some margin
+    out = []
+    for line in view_text(m) + [f"  · {n}" for n in m.notes]:
+        lead = len(line) - len(line.lstrip()) + 2      # continuation lines indented under the line's text
+        out += textwrap.wrap(line, chars, subsequent_indent=" " * lead) or [""]
+    return out
+
+
+def draw_measured_table(fig: Figure, m) -> None:
+    """The comparison as text (measured_lines): measured against modelled, the suggestions, the notes."""
+    fig.clear()
+    ax = fig.add_subplot(111)
+    ax.set_axis_off()
+    fig.subplots_adjust(left=0.01, right=0.99, top=0.98, bottom=0.01)
+    w_in, _ = fig.get_size_inches()
+    ax.text(0.0, 1.0, "\n".join(measured_lines(m, 0.97 * w_in)), ha="left", va="top", family="monospace",
+            fontsize=FS_TICK, transform=ax.transAxes)

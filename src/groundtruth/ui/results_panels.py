@@ -511,7 +511,7 @@ class HeatmapWindow(wx.Frame):
             self._resized = wx.CallLater(300, lambda: self and self.on_resized and self.on_resized())
 
 
-CURVE_KINDS = ("pdn", "bode", "efficiency", "fb_ripple", "converter_sweep")   # views drawn as curves, not maps (no layers, arrows or board drawing)
+CURVE_KINDS = ("pdn", "bode", "efficiency", "fb_ripple", "converter_sweep", "measured")   # views drawn as curves, not maps (no layers, arrows or board drawing)
 
 
 # the tooltip of an action that needs a Simulate first, greyed out until there is one (theme.Button.block; the user:
@@ -1164,7 +1164,7 @@ class ResultsPanel(wx.Panel):
         self.board, self.routes, self.issues = board, routes, issues
         # a power stage's (or bridge leg's) main view says what it is beside its DC and Bode views (the user: "should
         # Q41->Q42 have some comment behind it like (EMI results)?"): the hot loop's current and its emission
-        _set_items(self.choice, [r.label() if r.kind in ("thermal", "bridge", "pdn", "bode", "efficiency", "fb_ripple", "converter_sweep")
+        _set_items(self.choice, [r.label() if r.kind in ("thermal", "bridge", "pdn", "bode", "efficiency", "fb_ripple", "converter_sweep", "measured")
                                  else f"{r.net}  RMS currents" if getattr(r, "rms_of", None)
                                  else f"{r.net}  DC {r.view_of}" if getattr(r, "view_of", None)
                                  else f"{r.net}  hot loop {r.driver}→{r.receiver} (EMI)" if r.kind == "converter"
@@ -1352,6 +1352,10 @@ class ResultsPanel(wx.Panel):
                 from ..report.plots import draw_converter_sweep
                 draw_converter_sweep(fig, rr)
                 return
+            if rr.kind == "measured":           # a stage's scope capture against the model's event, its spectrum
+                from ..report.plots import draw_measured
+                draw_measured(fig, rr, spectrum=True)
+                return
             # the Preferences' Terminal current: the maps with the parts' terminals' current added (a copy, made
             # here in the render thread); the tiles and issues keep the copper's own
             from ..results.terminals import with_terminals
@@ -1389,6 +1393,9 @@ class ResultsPanel(wx.Panel):
             elif rr.kind == "converter_sweep":  # and the points as a table
                 from ..report.plots import draw_sweep_table
                 views.append((self.canvas2, lambda fig: draw_sweep_table(fig, rr)))
+            elif rr.kind == "measured":         # and the comparison as text: measured vs modelled, suggestions
+                from ..report.plots import draw_measured_table
+                views.append((self.canvas2, lambda fig: draw_measured_table(fig, rr)))
             else:
                 views.append((self.canvas2, lambda fig: draw_spectrum(fig, rr)))
         if self.window:                         # the enlarged window shows the same view
@@ -1676,6 +1683,9 @@ class ResultsPanel(wx.Panel):
         if rr.kind == "converter_sweep":
             from ..analysis.converter_sweep import sweep_text
             return "\n".join(sweep_text(rr))
+        if rr.kind == "measured":
+            from ..analysis.measured import view_text
+            return "\n".join([line.strip() for line in view_text(rr)] + list(rr.notes))
         if rr.kind == "bode":
             from ..report.formats import response_lines
             return "\n".join(line for r in rr.responses for line in response_lines(r))

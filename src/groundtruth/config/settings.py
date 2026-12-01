@@ -138,6 +138,28 @@ class LoadStep:
         return self.r_load is not None or self.l_load > 0
 
 
+@dataclass
+class MeasuredCapture:
+    """A scope capture of a power stage (analysis/measured.py; a converter's `measured:` list): a CSV of the voltage
+    between two pins over time (a Keysight / generic export), compared with the model's voltage there. Paths are
+    relative to the board's groundtruth/ folder. baseline: a capture of the source alone (the supply without the
+    board), probe_check: the probe's tip on its own ground at the same spot with the board running; lines either
+    shows are not the board's. load_a: the hot loop's current at the captured edges (default the stage's pulse
+    current); scope_bw: the scope's and probe's bandwidth (the edge it can show); adc_rate: the scope's ADC sample
+    rate (its interleaving spurs sit at multiples of 1/16 of it)."""
+    file: str
+    pins: list = field(default_factory=list)     # [plus, minus] (default: the stage's input connector)
+    baseline: str = ""
+    probe_check: str = ""
+    load_a: Optional[float] = None
+    scope_bw: Optional[float] = None
+    adc_rate: Optional[float] = None
+    note: str = ""
+
+
+MEASURED_KEYS = {"load_a": "A", "scope_bw": "Hz", "adc_rate": ""}
+
+
 LOAD_STEP_KEYS = {"from": ("i_from", "A"), "to": ("i_to", "A"), "rise": ("rise", "s"), "cable_r": ("cable_r", "ohm"),
                   "cable_l": ("cable_l", "H"), "c_load": ("c_load", "F"), "esr_load": ("esr_load", "ohm"),
                   "r_load": ("r_load", "ohm"), "l_load": ("l_load", "H")}
@@ -220,6 +242,7 @@ class ConverterSpec:
     sweep_outputs: list = field(default_factory=list)
     efficiency_measured: str = ""         # a CSV of measured efficiency (current A, efficiency %[, loss W]), relative to
                                           # the board's groundtruth/ folder: drawn over the model's curve
+    measured: list = field(default_factory=list)   # [MeasuredCapture]: scope captures compared with the model
     # keys taken from the parts' schematic fields (components/fields.py): refreshed from them on every open and run;
     # the other parameters are set in GroundTruth (flagged where they differ from the schematic)
     from_schematic: list[str] = field(default_factory=list)
@@ -927,6 +950,57 @@ def _converter_snubber(v: Any, where: str) -> dict:
     return {"snubber": refs}
 
 
+def _measured(v: Any, where: str) -> list:
+    """A converter's `measured:` captures: a file name, a mapping {file, pins, baseline, probe_check, load_a,
+    scope_bw, adc_rate, note}, or a list of those, as MeasuredCapture entries."""
+    if v is None or v == [] or v == "":
+        return []
+    items = v if isinstance(v, list) else [v]
+    out = []
+    for k, x in enumerate(items):
+        w = f"{where}.measured[{k}]"
+        if isinstance(x, str):
+            out.append(MeasuredCapture(file=x.strip()))
+            continue
+        if not isinstance(x, dict) or not x.get("file"):
+            raise ConfigError([f"{w}: a file name, or a mapping with file (and pins, baseline, probe_check, load_a, "
+                               "scope_bw, adc_rate, note)"])
+        unknown = sorted(set(map(str, x)) - {"file", "pins", "baseline", "probe_check", "note"} - set(MEASURED_KEYS))
+        if unknown:
+            raise ConfigError([f"{w}: unknown key(s) {', '.join(unknown)}"])
+        m = MeasuredCapture(file=str(x["file"]).strip(), pins=_refs(x.get("pins")),
+                            baseline=str(x.get("baseline") or "").strip(),
+                            probe_check=str(x.get("probe_check") or "").strip(), note=str(x.get("note") or ""),
+                            **{key: _opt(x.get(key), f"{w}.{key}", unit) for key, unit in MEASURED_KEYS.items()})
+        if m.pins and len(m.pins) != 2:
+            raise ConfigError([f"{w}.pins: two pins [plus, minus]"])
+        if any(getattr(m, key) is not None and getattr(m, key) <= 0 for key in MEASURED_KEYS):
+            raise ConfigError([f"{w}: load_a, scope_bw and adc_rate must be positive"])
+        out.append(m)
+    return out
+
+
+def measured_data(items: list) -> list:
+    """The `measured:` captures as their settings entries: a plain file name when nothing else is set."""
+    from ..components.values import format_si
+    out = []
+    for m in items:
+        d = {"file": m.file}
+        if m.pins:
+            d["pins"] = _flow_seq(list(m.pins))
+        for key in ("baseline", "probe_check"):
+            if getattr(m, key):
+                d[key] = getattr(m, key)
+        for key, unit in MEASURED_KEYS.items():
+            x = getattr(m, key)
+            if x is not None:
+                d[key] = format_si(x, unit) if unit else float(f"{x:.6g}")
+        if m.note:
+            d["note"] = m.note
+        out.append(m.file if len(d) == 1 else _flow(d))
+    return out
+
+
 def _load_step(v: Any, where: str) -> Optional[LoadStep]:
     """A `load_step: {from: 5A, to: 10A, rise: 1us, cable_r: 10m, cable_l: 500n, c_load: 100u, esr_load: 5m,
     r_load: 2, l_load: 1m, max_dev: 5%}` (every key optional) as a LoadStep; None when not given."""
@@ -1618,6 +1692,7 @@ def config_from_data(data: Any) -> Config:
                 efficiency_currents=[_num(x, f"{where}.efficiency_currents", "A")
                                      for x in (c.get("efficiency_currents") or [])],
                 efficiency_measured=str(c.get("efficiency_measured") or ""),
+                measured=_measured(c.get("measured"), where),
                 **_converter_sweep(c.get("sweep"), where),
                 # "dead_time" in a list of 2026-10-20 (one dead time for both edges) is both edges now
                 from_schematic=list(dict.fromkeys(k for r in _refs(c.get("from_schematic"))
@@ -1902,6 +1977,9 @@ class SettingsFile:
                                  "  (a silicon body diode's recovery)\n"
                                  "  efficiency sweep: qg (one FET's gate charge), v_gate, iq (the controller's supply\n"
                                  "  current), efficiency_currents [0.5, 1, 2, ...], efficiency_measured: bench.csv\n"
+                                 "  scope captures compared with the model: measured: [{file: edge.csv, pins: [J1.2,\n"
+                                 "  J1.1], baseline: supply.csv, probe_check: probe.csv, load_a: 0.3, scope_bw: 200MHz,\n"
+                                 "  adc_rate: 2G}]\n"
                                  "  operating-point sweep: sweep: {v_in: [36, 48, 65], i_out: [0.1, 1], outputs:\n"
                                  "  [emissions, losses, ripple, thermal]} (each list at the other's nominal value)\n"
                                  "  inductor core loss: core_loss: 150mW (at this operating point), or the maker's\n"
@@ -2159,6 +2237,8 @@ class SettingsFile:
                 d["sweep"] = _flow(sw)
             if c.efficiency_measured:
                 d["efficiency_measured"] = c.efficiency_measured
+            if c.measured:
+                d["measured"] = measured_data(c.measured)
             if c.snubber:
                 d["snubber"] = list(c.snubber)
             elif c.snubber_c and c.snubber_r:
