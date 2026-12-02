@@ -777,3 +777,41 @@ def test_a_receiver_listed_twice_or_missing_does_not_break_the_chain(tmp_path):
     assert [rx for rx, _ in c.leg_errors] == ["U9.1"]
     none = path_chain(board, sc.config, NetSpec("SIG_A", "U1.1", ["U9.1", "U8.1"], 20e6, 1e-9, through=["R2"]))
     assert none.receivers == ["U9.1", "U8.1"] and "U9.1" in none.error and "U8.1" in none.error
+
+
+def test_a_damping_branch_is_drawn_on_to_ground_not_cut_at_its_own_node(tmp_path):
+    """A branch part ending on a node of its own with one more part on it (C, then R to ground: a damping branch)
+    is listed and drawn as the whole string, not cut off at the node's name."""
+    from conftest import make
+    from boardgen import opamp_path_board
+    from groundtruth.analysis.route import path_chain
+    from groundtruth.config.settings import NetSpec
+    from groundtruth.report.schematics import Ink, draw_path
+    spec = NetSpec("SIG_A", "U1.1", ["U2.1"], 20e6, 1e-9, through=["R2"])
+    g = opamp_path_board(r_after="4k7", Gain="2")
+    g.two_pin("C10", "8u", (90.0, 40.0), "SIG_A", "DAMP", kind="C")
+    g.two_pin("R10", "5", (96.0, 40.0), "DAMP", "GND", kind="R")
+    board, sc, _ = make(tmp_path, g, "damp", nets=(spec,))
+    c = path_chain(board, sc.config, spec)
+    assert not c.error, c.error
+    assert any("C10 8u → DAMP → R10 5 → GND" in p for _, ps in c.branches for p in ps), c.branches
+    part = next(cp for _, items in c.branch_parts for cp, _ in items if cp.ref == "C10")
+    assert [q.ref for q in part.then] == ["R10"] and part.then[0].to_net == "GND"
+    assert draw_path(c, Ink()) is not None
+
+
+def test_a_string_back_onto_the_path_stays_cut_at_its_node(tmp_path):
+    """An RC from a path net to a node and back to a path net: each part is a branch of its own, listed once (a
+    string drawn from both ends was listed twice, each as a dead end)."""
+    from conftest import make
+    from boardgen import opamp_path_board
+    from groundtruth.analysis.route import path_chain
+    from groundtruth.config.settings import NetSpec
+    spec = NetSpec("SIG_A", "U1.1", ["U2.1"], 20e6, 1e-9, through=["R2"])
+    g = opamp_path_board(r_after="4k7", Gain="2")
+    g.two_pin("C10", "1n", (90.0, 40.0), "SIG_A", "X", kind="C")
+    g.two_pin("R10", "5", (96.0, 40.0), "X", "SIG_A", kind="R")
+    board, sc, _ = make(tmp_path, g, "loop", nets=(spec,))
+    c = path_chain(board, sc.config, spec)
+    parts = [cp for _, items in c.branch_parts for cp, _ in items if cp.ref in ("C10", "R10")]
+    assert sorted(p.ref for p in parts) == ["C10", "R10"] and all(not p.then for p in parts)

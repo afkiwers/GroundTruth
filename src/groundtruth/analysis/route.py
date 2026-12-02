@@ -563,6 +563,9 @@ class ChainPart:
     follower: bool = False
     feedback: list = field(default_factory=list)
     in_parts: list = field(default_factory=list)
+    # a branch part's string on to its end: the parts after it in series, each from the one before's to_net (C1 to
+    # a node of its own, then R1 to ground: a damping branch); the last one's to_net is where the string ends
+    then: list = field(default_factory=list)
 
 
 @dataclass
@@ -824,6 +827,33 @@ def _branch_text(items: list) -> list:
     return [(net, sorted((text for _, text in parts), key=lambda s: s.lstrip(DNP_MARK + " "))) for net, parts in items]
 
 
+def _string_on(board: Board, config: Config, ref: str, net: str, avoid: set, ground: set, depth: int = 3) -> list:
+    """The parts in series after a branch part `ref` that ends on `net`: while `net` is a node of its own (not a
+    ground, not on the path) and exactly one other two-pin part sits on it, that part, then on from its other net
+    (up to `depth` parts; a longer string ends at its net's name). None when the string comes back onto the path
+    (both its ends' parts are branches of the path already). A damping branch (C1, then R1 to ground) is drawn whole instead of ending at a bare
+    net name; a node with several parts on it (a junction) ends the string there."""
+    out = []
+    seen = {ref}
+    while depth > 0 and net not in ground and net not in avoid:
+        on = [fp for fp in board.footprints if fp.reference not in seen and any(p.net == net for p in fp.pads)]
+        if len(on) != 1 or len(on[0].pads) != 2:
+            break
+        fp = on[0]
+        nets = [p.net for p in fp.pads if p.net]
+        if len(set(nets)) != 2:
+            break
+        nxt = next(n for n in nets if n != net)
+        if nxt in avoid:                    # back onto the path: a loop (an RC across the path), the other part is
+            return []                       # a branch of its own there; cut at the node as before, listed once each
+        entry = config.components.get(fp.reference)
+        value = (entry.value if entry is not None else fp.value) or ""
+        out.append(ChainPart(fp.reference, fp.reference, value, _kind(config, fp.reference), net, nxt, False, fp.dnp))
+        seen.add(fp.reference)
+        net, depth = nxt, depth - 1
+    return out
+
+
 def path_branch_parts(board: Board, config: Config, route: Route) -> list:
     """path_branches with each part as a ChainPart too: [(net, [(ChainPart, text)])], in path order (the schematic
     draws the ChainPart, the tab writes the text)."""
@@ -845,6 +875,8 @@ def path_branch_parts(board: Board, config: Config, route: Route) -> list:
         if len(snets) == 2:
             spans.setdefault(frozenset(snets), []).append(ref)
     found: dict[str, list[tuple]] = {n: [] for n in order}
+    from ..components.models import GROUND_NAME
+    ground = set(config.reference_nets) | {n for n in board.nets if GROUND_NAME.match(n.split("/")[-1])}
     for fp in board.footprints:
         if fp.reference in series:
             continue
@@ -871,7 +903,9 @@ def path_branch_parts(board: Board, config: Config, route: Route) -> list:
             continue
         other = next(n for n in nets if n != on[0])
         cp = ChainPart(fp.reference, fp.reference, value, _kind(config, fp.reference), on[0], other, False, fp.dnp)
-        found[on[0]].append((cp, f"{part} → {other}"))
+        cp.then = _string_on(board, config, fp.reference, other, on_route | series, ground)
+        tail = "".join(f" → {q.ref} {q.value}".rstrip() + f" → {q.to_net}" for q in cp.then)
+        found[on[0]].append((cp, f"{part} → {other}{tail}"))
     return [(n, sorted(found[n], key=lambda t: t[0].ref)) for n in order if found[n]]
 
 

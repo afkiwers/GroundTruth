@@ -456,8 +456,10 @@ def _label_of(part) -> str:
 
 def _column_w(part, ground_nets) -> float:
     """How wide a part hanging down from a wire is drawn: its label right of it, or its net's name under it."""
-    net_w = 0.0 if part.setting or part.to_net in ground_nets else _text_w(part.to_net) + 0.6
-    return max(1.2, 0.8 + _text_w(_label_of(part)), net_w)
+    chain = [part, *getattr(part, "then", [])]
+    end = chain[-1]
+    net_w = 0.0 if part.setting or end.to_net in ground_nets else _text_w(end.to_net) + 0.6
+    return max(1.2, max(0.8 + _text_w(_label_of(q)) for q in chain), net_w)
 
 
 def _drop(sk: Sketch, ext: _Extent, x: float, y: float, part, ground_nets, ink: Ink):
@@ -468,6 +470,12 @@ def _drop(sk: Sketch, ext: _Extent, x: float, y: float, part, ground_nets, ink: 
     end = (x, y - BRANCH_DROP)
     _two_pin(sk, (x, y), end, part, 1, colour, dashed)
     ext.label(x + 0.42, y - BRANCH_DROP / 2 + 0.3, _label_of(part))
+    for q in getattr(part, "then", []):     # the string on below it (C1, then R1 to ground), each a drop further
+        qc, qd = (ink.muted, True) if q.dnp else (None, False)
+        top, end = end, (x, end[1] - BRANCH_DROP)
+        _two_pin(sk, top, end, q, 1, qc, qd)
+        ext.label(x + 0.42, top[1] - BRANCH_DROP / 2 + 0.3, _label_of(q))
+        part = q
     if part.setting or part.to_net in ground_nets:
         sk.ground(end)
         ext.add(x, end[1] - 0.4)
