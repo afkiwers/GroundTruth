@@ -96,7 +96,7 @@ def test_a_long_lines_properties_are_the_textbook_ones(tmp_path):
         assert ln["t_d"] == pytest.approx(ln["length_mm"] * 1e-3 * math.sqrt(ln["eeff"]) / LIGHT_C, rel=1e-6)
         assert ln["long"] is long
         z0 = ln["z0_min"]
-        assert ln["gamma_source"] == pytest.approx((25 - z0) / (25 + z0)) and ln["gamma_load"] == 1.0
+        assert ln["gamma_source"] == pytest.approx((25 - z0) / (25 + z0)) and ln["gamma_load"] == pytest.approx(1.0)
 
 
 def test_the_line_is_the_receivers_segment_with_its_series_r_and_termination():
@@ -119,7 +119,8 @@ def test_the_line_is_the_receivers_segment_with_its_series_r_and_termination():
     ln = r.line
     assert ln["from"] == "L1" and ln["gamma_source"] is None and ln["load_ohms"] == pytest.approx(50.0)
     z = ln["z0_max"]
-    assert ln["gamma_load"] == pytest.approx((50 - z) / (50 + z))
+    # the default 5 pF charges within the edge (τ = 5 pF·(50 Ω ∥ Z0) < t_r): the 50 Ω alone
+    assert ln["load_f"] == 0.0 and ln["gamma_load"] == pytest.approx((50 - z) / (50 + z))
 
 
 def test_the_moment_split_adds_up_and_finds_the_layer_change(tmp_path):
