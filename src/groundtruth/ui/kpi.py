@@ -473,11 +473,17 @@ def _line_tiles(rr) -> list[Kpi]:
         # amber when both ends reflect and the simulated edge does ring (a series R further along may damp it)
         rings = max(((e["metrics"].get("overshoot_pct") or 0.0) for e in (getattr(rr, "edges", None) or [])),
                     default=100.0) > 10.0
-        st = "warn" if (gs is None or abs(gs) > 0.33) and gl > 0.33 and rings else "ok"
+        # |Γ|: a large C at the receiver reflects negatively (−1) and rings with a low-ohm driver too
+        st = "warn" if (gs is None or abs(gs) > 0.33) and abs(gl) > 0.33 and rings else "ok"
     else:
         sub, st = f"{ln['length_mm']:.0f} mm{where}, {t(ln['t_d'])}: short for the edge (lumped)", "ok"
     src = (f"the driver's end {ln['r_source']:.0f} Ω (driver" + (f" and {', '.join(ln['series'])}" if ln["series"]
                                                                  else "") + ")") if ln["r_source"] is not None else         f"it starts behind {ln['from']}, which isolates it from the driver at a fast edge"
+    # the receiver's capacitance and the frequency its reflection is taken at (line_properties: Z_L = R ∥ C there)
+    c_f, f_k = ln.get("load_f") or 0.0, ln.get("f_knee")
+    load_c = f", {format_si(float(f'{c_f:.3g}'), 'F')} to ground" if c_f else ""
+    knee = (f" (Γ at the edge's knee frequency {format_si(float(f'{f_k:.3g}'), 'Hz')}: a small C is an open end, "
+            "a large one a short)") if f_k else ""
     tip = (f"the line the receiver hangs on: {ln['length_mm']:.0f} mm{where}, Z0 {z}, εeff {ln['eeff']:.2f}, one-way "
            f"delay {t(ln['t_d'])} (the whole path {t(ln['t_d_path'])}, {ln['segments']} line(s) between op-amps and "
            f"series L / C). Longer than a sixth of the edge ({t(ln['edge'])}) it is a transmission line: reflecting "
@@ -486,7 +492,8 @@ def _line_tiles(rr) -> list[Kpi]:
            + (f"; {', '.join(ln['series_further'])} further along the line damps it too" if ln.get("series_further")
               else "") + "; the receiver "
            + (f"terminated with {ln['load_ohms']:.0f} Ω ({', '.join(ln['terminations']) or 'load_ohms'})"
-              if ln["load_ohms"] else "an input capacitance (an open end for a fast edge)"))
+              if ln["load_ohms"] else "an input capacitance")
+           + load_c + knee)
     return [("line", f"Z0 {z}", sub, st, tip)]
 
 

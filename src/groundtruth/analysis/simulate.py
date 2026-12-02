@@ -3230,18 +3230,34 @@ def line_properties(res, spec, config) -> Optional[dict]:
         r_src = (spec.driver_ohms if spec.driver_ohms is not None else a.driver_ohms) + sum(
             e["z_ohm"] for e in seg["series_r"])
     r_load = None
+    c_load = 0.0
     if seg["to"] == "receiver":
-        r_rx = spec.load_at(getattr(res, "receiver", ""), a.load_pf)[0]      # this receiver's own, else the path's
+        # this receiver's own load, else the path's: its R with the shunt resistors near it, and its C
+        r_rx, c_rx = spec.load_at(getattr(res, "receiver", ""), a.load_pf)
+        c_load = (c_rx or 0.0) * 1e-12
         for r in ([r_rx] if r_rx else []) + [e["z_ohm"] for e in seg["end_r"]]:
             r_load = r if r_load is None else r_load * r / (r_load + r)
     gs = (r_src - z_first) / (r_src + z_first) if r_src is not None and z_first else None
-    gl = (r_load - z_last) / (r_load + z_last) if r_load and z_last else 1.0
+    # the receiver's end: its C counts when it is still charging well after the edge, τ = C·(R ∥ Z0) > 10·t_r (a
+    # device's µF input capacitors: a short, −1); a pin's few pF charge within a few edges (a short dip, then the
+    # reflection of its R, or +1 open), so the edge sees R alone [A134]. Counted, Z_L = R ∥ 1/(jωC) at the edge's
+    # knee frequency 0.5/t_r [Johnson 1993], Γ kept as its size with the sign of its real part
+    f_knee = 0.5 / edge
+    r_par = (r_load * z_last / (r_load + z_last) if r_load else z_last) if z_last else (r_load or 0.0)
+    if not (c_load * r_par > 10 * edge):          # well past the edge: a dip within it still ends at R
+        c_load = 0.0
+    y = (1.0 / r_load if r_load else 0.0) + 2j * math.pi * f_knee * c_load
+    if z_last and abs(y) > 0:
+        g = (1.0 / y - z_last) / (1.0 / y + z_last)
+        gl = math.copysign(abs(g), g.real) if abs(g.real) > 1e-12 else abs(g)
+    else:
+        gl = 1.0
     return {"length_mm": seg["length_mm"], "z0_min": min(seg["z0s"]) if seg["z0s"] else None,
             "z0_max": max(seg["z0s"]) if seg["z0s"] else None, "eeff": seg["eeff"], "t_d": seg["t_d"],
             "long": seg["t_d"] > edge / 6, "edge": edge, "from": seg["from"], "r_source": r_src,
             "series": [e["ref"] for e in seg["series_r"]], "series_further": [e["ref"] for e in seg["mid_r"]],
             "gamma_source": gs, "gamma_load": gl,
-            "load_ohms": r_load, "terminations": [e["ref"] for e in seg["end_r"]],
+            "load_ohms": r_load, "load_f": c_load, "f_knee": f_knee, "terminations": [e["ref"] for e in seg["end_r"]],
             "t_d_path": sum(x["t_d"] for x in segs), "segments": len(segs)}
 
 

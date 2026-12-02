@@ -50,6 +50,9 @@ NET_TIPS = {
     "Load C": "The input capacitance per receiver pin, e.g. 8pF or 8p (a plain number is pF; empty: analysis.load_pf, "
               "5 pF). Added at every receiver on top of the board's parts: a capacitor on the board is in the circuit "
               "already.",
+    "Loads": "What loads the receivers: R and C to ground at each receiver pin. Click to set them in a table: a row for "
+             "all receivers (empty: no R, the default C) and one per receiver pin, whose values win at that pin "
+             "(a scope's 50 Ω on one, a device's input capacitance on another).",
     "Receiver loads": "A load of its own at single receivers, over Load R / Load C there: PIN: R, C, items split "
                       "by ; (e.g. J3.1: 50Ω, 0; J2.2: 20mΩ, 10uF for a scope at 50 Ω on one and a device's input "
                       "capacitors on the other). - for R keeps the path's; a C without a unit is pF.",
@@ -188,6 +191,20 @@ class NetsPanel(SelectableRows, wx.Panel):
         self.fall, self.src_r, self.src_l, self.src_c, self.load_r, self.load_c, self.through, self.rx_loads = (
             wx.TextCtrl(fw) for _ in range(8))
         self.sweep_from, self.sweep_to, self.sweep_pts, self.max_bw = (wx.TextCtrl(fw) for _ in range(4))
+        # one read-only Loads field instead of Load R, Load C and Receiver loads (the user, 2026-12-02: "3 fields to
+        # enter loads which is confusing ... a little setup dialog that shows all selected receiver pins in a
+        # table"): the three controls keep the values (the form reads them as before) but are not shown
+        self.loads = wx.TextCtrl(fw, style=wx.TE_READONLY)
+        self.loads.SetHint("click to set the receivers' loads")
+        self.loads.SetCursor(wx.Cursor(wx.CURSOR_HAND))
+        self.loads.Bind(wx.EVT_LEFT_DOWN, lambda e: self._edit_loads())
+        # from the keyboard too: Enter or Space on the field opens it
+        self.loads.Bind(wx.EVT_CHAR, lambda e: self._edit_loads() if e.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_SPACE,
+                                                                                         wx.WXK_NUMPAD_ENTER)
+                        else e.Skip())
+        for ctrl in (self.load_r, self.load_c, self.rx_loads):
+            ctrl.Hide()
+            ctrl.Bind(wx.EVT_TEXT, lambda e: (e.Skip(), self._show_loads()))
         for ctrl, hint in ((self.fall, "= rise time"), (self.src_r, "25Ω (default)"), (self.src_l, "none"),
                            (self.src_c, "none"), (self.load_r, "none"), (self.load_c, "5pF (default)"),
                            (self.through, "e.g. C12, R7"), (self.rx_loads, "e.g. J3.1: 50Ω, 0 (none)"), (self.sweep_from, "auto: frequency / 100"),
@@ -213,7 +230,7 @@ class NetsPanel(SelectableRows, wx.Panel):
               ("Amplitude (V)", self.ampl), ("Low level (V)", self.offset), ("Duty cycle", self.duty)]),
             ("Source and load", "The driver's output and the receivers' input. Empty: defaults.",
              [("Source R", self.src_r), ("Source L", self.src_l), ("Source C", self.src_c),
-              ("Load R", self.load_r), ("Load C", self.load_c), ("Receiver loads", self.rx_loads)]),
+              ("Loads", self.loads)]),
             ("Bode sweep", "Optional: the path's frequency response. Empty: automatic.",
              [("Sweep from", self.sweep_from), ("Sweep to", self.sweep_to), ("Sweep points", self.sweep_pts),
               ("Max bandwidth", self.max_bw)]),
@@ -482,6 +499,99 @@ class NetsPanel(SelectableRows, wx.Panel):
         """The nets of these rows (what is shown in KiCad for a selection)."""
         return [self.nets[i].name for i in rows if i < len(self.nets)]
 
+    def _show_loads(self):
+        """The Loads field's summary of the three hidden load controls: the default for all receivers, then each
+        receiver's own ("all: 5pF (default) · J3.1: 50Ω, 0F")."""
+        if not self:
+            return
+        r, c = self.load_r.GetValue().strip(), self.load_c.GetValue().strip()
+        common = ", ".join(x for x in (r, c or "5pF (default)") if x)
+        # several paths selected: only their common row (each path's own pins differ, rx_loads holds the last one's)
+        own = "" if self._multi is not None else self.rx_loads.GetValue().strip()
+        self.loads.ChangeValue(f"all: {common}" + (f" · {own.replace('; ', ' · ')}" if own else ""))
+
+    def _edit_loads(self):
+        """The Loads dialog: a table with a row for all receivers (Load R, Load C) and one per ticked receiver pin
+        (its own R and C, empty: the row above). OK writes them back into the form's load controls; a value the
+        form can't read keeps the dialog open with the problem named. Several paths selected: only the row for all
+        (their own pins differ)."""
+        if not self.loads.IsEnabled():
+            return
+        multi = self._multi is not None
+        try:
+            own = {} if multi else parse_receiver_loads(self.rx_loads.GetValue())
+        except ValueError:
+            own = {}
+        pins = [] if multi else list(self.receivers.GetCheckedStrings())   # a pin no longer ticked: its load goes
+        dlg = wx.Dialog(self, title="Receiver loads", style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        grid = wx.FlexGridSizer(0, 3, 6, 10)
+        grid.AddGrowableCol(1)
+        grid.AddGrowableCol(2)
+        for text in ("Receiver", "R to ground", "C to ground"):
+            label = wx.StaticText(dlg, label=text)
+            label.SetFont(label.GetFont().Bold())
+            grid.Add(label)
+        rows = []
+
+        def row(name: str, r_text: str, c_text: str, hint_r: str, hint_c: str):
+            """One table row: its name and its R and C fields."""
+            grid.Add(wx.StaticText(dlg, label=name), 0, wx.ALIGN_CENTER_VERTICAL)
+            r_ctrl, c_ctrl = wx.TextCtrl(dlg, value=r_text, size=(130, -1)), wx.TextCtrl(dlg, value=c_text,
+                                                                                          size=(130, -1))
+            r_ctrl.SetHint(hint_r)
+            c_ctrl.SetHint(hint_c)
+            grid.Add(r_ctrl, 1, wx.EXPAND)
+            grid.Add(c_ctrl, 1, wx.EXPAND)
+            rows.append((name, r_ctrl, c_ctrl))
+        row("All receivers", self.load_r.GetValue(), self.load_c.GetValue(), "none", "5pF (default)")
+        for p in pins:
+            r, c = own.get(p, (None, None))
+            row(p, self._show(r, "ohm"), self._show(c, "pf"), "as all", "as all")
+        note = wx.StaticText(dlg, label="R and C are in parallel from the pin to ground (an instrument's 50 Ω, a "
+                                        "device's input capacitors). Empty: the row for all receivers.")
+        note.Wrap(420)
+        box = wx.BoxSizer(wx.VERTICAL)
+        box.Add(grid, 1, wx.EXPAND | wx.ALL, 12)
+        box.Add(note, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+        box.Add(dlg.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.EXPAND | wx.ALL, 8)
+        dlg.SetSizerAndFit(box)
+
+        def check(evt):
+            """OK: every value readable (else say which and stay open)."""
+            problems = []
+            for name, r_ctrl, c_ctrl in rows:
+                for ctrl, kind, what in ((r_ctrl, "ohm?", "R"), (c_ctrl, "pf?", "C")):
+                    if ctrl.GetValue().strip() == self.MIXED and name == "All receivers":
+                        continue
+                    v, problem = self._read(ctrl, kind)
+                    if not problem and v is not None and kind == "ohm?" and not v > 0:
+                        problem = "must be above 0 Ω (empty: none)"
+                    elif not problem and v is not None and v < 0:
+                        problem = "must not be negative"
+                    if problem:
+                        problems.append(f"{name} {what}: {problem}")
+            if problems:
+                message_box("\n".join(problems), "groundtruth", wx.ICON_WARNING)
+                return
+            evt.Skip()
+        dlg.FindWindow(wx.ID_OK).Bind(wx.EVT_BUTTON, check)
+        try:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            _, r_all, c_all = rows[0]
+            self.load_r.SetValue(r_all.GetValue().strip())
+            self.load_c.SetValue(c_all.GetValue().strip())
+            if not multi:
+                loads = {}
+                for name, r_ctrl, c_ctrl in rows[1:]:
+                    r, c = self._read(r_ctrl, "ohm?")[0], self._read(c_ctrl, "pf?")[0]
+                    if r is not None or c is not None:
+                        loads[name] = (r, c)
+                self.rx_loads.SetValue(format_receiver_loads(loads))
+        finally:
+            dlg.Destroy()
+        self._show_loads()
+
     def _through(self) -> list[str]:
         """The Pass through field's references (commas, semicolons or spaces between them)."""
         return [t for t in self.through.GetValue().replace(";", ",").replace(" ", ",").split(",") if t]
@@ -607,6 +717,7 @@ class NetsPanel(SelectableRows, wx.Panel):
         self.net.SetValue(n.name)
         self.through.SetValue(", ".join(n.through))
         self.rx_loads.SetValue(format_receiver_loads(n.receiver_loads))
+        self._show_loads()
         self.on_net()
         if n.driver in self.driver.GetItems():
             self.driver.SetStringSelection(n.driver)
@@ -725,9 +836,8 @@ class NetsPanel(SelectableRows, wx.Panel):
             extra[key] = v
         try:                                # each receiver's own load: only receivers of this path
             extra["receiver_loads"] = {p: v for p, v in parse_receiver_loads(self.rx_loads.GetValue()).items()}
-            stray = [p for p in extra["receiver_loads"] if p not in receivers]
-            if stray:
-                problems.append(f"receiver loads: {', '.join(stray)} not among the receiver pins")
+            # a pin unticked after it had a load of its own: its load goes with it (the dialog lists ticked pins)
+            extra["receiver_loads"] = {p: v for p, v in extra["receiver_loads"].items() if p in receivers}
         except ValueError as e:
             problems.append(str(e))
         pts, ok = self._optional(self.sweep_pts)

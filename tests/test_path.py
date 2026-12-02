@@ -559,7 +559,7 @@ def test_a_path_is_drawn_as_its_circuit_with_the_settings_parts_marked(tmp_path)
     blocked = path_chain(board, sc.config, NetSpec("SIG_A", "U1.1", ["U2.1"], 20e6, 1e-9))
     assert draw_path(blocked, ink) is None
     # a 1 µF Load C is a board capacitor's value, not a pin's input: the path says so (A119)
-    assert any(n.startswith("Load C 1µF at each receiver") for n in c.notes), c.notes
+    assert any(n.startswith("Loads: C 1µF at each receiver") for n in c.notes), c.notes
 
 
 def test_an_implausible_load_c_is_noted_with_what_was_probably_meant():
@@ -831,6 +831,14 @@ def test_each_receiver_can_have_a_load_of_its_own(tmp_path):
     loads = parse_receiver_loads("U2.1: 50Ω, 0; U1.1: -, 10uF")
     assert loads == {"U2.1": (50.0, 0.0), "U1.1": (None, 1e7)}
     assert parse_receiver_loads(format_receiver_loads(loads)) == loads
+    # a bulk capacitance with its F unit stays farads (1000 µF, not 0.001 pF); a bare µ prefix is a C, not a short
+    assert parse_receiver_loads("U1.1: 14Ω, 1000uF")["U1.1"] == (14.0, 1e9)
+    assert parse_receiver_loads("U1.1: {load_pf: 2mF}")["U1.1"] == (None, 2e9)
+    assert parse_receiver_loads("U1.1: 10u")["U1.1"] == (None, 1e7)
+    with pytest.raises(ValueError):
+        parse_receiver_loads("U1.1: 50; U1.1: 75")
+    # the settings file's form pasted into the field reads the same
+    assert parse_receiver_loads("U2.1: {load_ohms: 50, load_pf: 0}, U1.1: {load_pf: 10uF}") == loads
     with pytest.raises(ValueError):
         parse_receiver_loads("U2.1 50")
     spec = NetSpec("SIG_A", "U1.1", ["U2.1"], 20e6, 1e-9, through=["R2"], load_pf=7.0,
@@ -847,3 +855,31 @@ def test_each_receiver_can_have_a_load_of_its_own(tmp_path):
     gain = lambda s_: abs(bode_paths(board, replace(sc.config, nets=[s_]), ["SIG_A"], lambda *a: None)[0]  # noqa: E731
                           .responses[0].h[0])
     assert gain(spec) < 0.9 * gain(replace(spec, receiver_loads={}, load_pf=0.0))
+
+
+def test_the_receivers_reflection_counts_its_capacitance_at_the_knee_frequency(monkeypatch):
+    """line_properties: the receiver's end is R ∥ C at the edge's knee frequency 0.5/t_r [Johnson 1993], against
+    the closed form Γ = (Z_L − Z0)/(Z_L + Z0): a pin's pF is an open end, a device's µF a short, 50 Ω on a 50 Ω
+    line matched, and R ∥ C the complex value's size with its real part's sign."""
+    import cmath
+    from types import SimpleNamespace
+    from groundtruth.analysis import simulate as S
+    from groundtruth.config.settings import Config, NetSpec
+    seg = {"lines": [{"z0": 50.0}], "z0s": [50.0], "from": "driver", "to": "receiver", "series_r": [], "mid_r": [],
+           "end_r": [], "length_mm": 100.0, "eeff": 3.0, "t_d": 6e-10}
+    monkeypatch.setattr(S, "line_segments", lambda res, edge, config: [seg])
+    res = SimpleNamespace(receiver="U2.1")
+
+    def gamma(r, c_pf, tr=1e-9):
+        spec = NetSpec("N", "U1.1", ["U2.1"], 10e6, tr, receiver_loads={"U2.1": (r, c_pf)})
+        return S.line_properties(res, spec, Config())["gamma_load"]
+
+    w = 2 * math.pi * 0.5 / 1e-9
+    assert gamma(None, 5.0) == pytest.approx(1.0)                 # 5 pF: τ 0.25 ns < 1 ns, charged: open, +1
+    assert gamma(None, 1e7) == pytest.approx(-1.0, abs=1e-6)      # 10 µF: a short
+    assert gamma(50.0, 0.0) == pytest.approx(0.0, abs=1e-12)      # matched
+    assert gamma(100.0, 2.0) == pytest.approx(50 / 150)          # 2 pF charges within 1 ns: 100 Ω alone
+    z = 1 / (1 / 100.0 + 1j * w * 1e-9)                           # 100 Ω ∥ 1 nF: τ 33 ns > 10 ns, counted
+    g = (z - 50) / (z + 50)
+    assert gamma(100.0, 1000.0) == pytest.approx(math.copysign(abs(g), g.real))
+    assert cmath.isfinite(g)
