@@ -14,7 +14,7 @@ import wx
 from .messages import box as message_box   # laid-out message boxes (ui/messages.py)
 
 from ..components.values import format_si, parse_value
-from ..config.settings import ConfigError, NetSpec
+from ..config.settings import ConfigError, NetSpec, format_receiver_loads, parse_receiver_loads
 from . import theme
 from .background import LatestOnly
 from .listsel import SelectableRows
@@ -50,6 +50,9 @@ NET_TIPS = {
     "Load C": "The input capacitance per receiver pin, e.g. 8pF or 8p (a plain number is pF; empty: analysis.load_pf, "
               "5 pF). Added at every receiver on top of the board's parts: a capacitor on the board is in the circuit "
               "already.",
+    "Receiver loads": "A load of its own at single receivers, over Load R / Load C there: PIN: R, C, items split "
+                      "by ; (e.g. J3.1: 50Ω, 0; J2.2: 20mΩ, 10uF for a scope at 50 Ω on one and a device's input "
+                      "capacitors on the other). - for R keeps the path's; a C without a unit is pF.",
     "Pass through": "Parts the signal path may run through although they don't pass a signal by default, e.g. C12 "
                     "for an AC-coupling capacitor or R7 for a resistor above 1 kΩ (comma-separated). Series "
                     "resistors up to 1 kΩ, ferrites and inductors are passed anyway; every part's impedance counts.",
@@ -182,12 +185,12 @@ class NetsPanel(SelectableRows, wx.Panel):
         self.offset = wx.TextCtrl(fw)
         self.offset.SetHint("0 V")
         self.duty = wx.TextCtrl(fw, value="0.5")
-        self.fall, self.src_r, self.src_l, self.src_c, self.load_r, self.load_c, self.through = (
-            wx.TextCtrl(fw) for _ in range(7))
+        self.fall, self.src_r, self.src_l, self.src_c, self.load_r, self.load_c, self.through, self.rx_loads = (
+            wx.TextCtrl(fw) for _ in range(8))
         self.sweep_from, self.sweep_to, self.sweep_pts, self.max_bw = (wx.TextCtrl(fw) for _ in range(4))
         for ctrl, hint in ((self.fall, "= rise time"), (self.src_r, "25Ω (default)"), (self.src_l, "none"),
                            (self.src_c, "none"), (self.load_r, "none"), (self.load_c, "5pF (default)"),
-                           (self.through, "e.g. C12, R7"), (self.sweep_from, "auto: frequency / 100"),
+                           (self.through, "e.g. C12, R7"), (self.rx_loads, "e.g. J3.1: 50Ω, 0 (none)"), (self.sweep_from, "auto: frequency / 100"),
                            (self.sweep_to, "auto: the band's top"), (self.sweep_pts, "300"),
                            (self.max_bw, "none")):
             ctrl.SetHint(hint)
@@ -210,7 +213,7 @@ class NetsPanel(SelectableRows, wx.Panel):
               ("Amplitude (V)", self.ampl), ("Low level (V)", self.offset), ("Duty cycle", self.duty)]),
             ("Source and load", "The driver's output and the receivers' input. Empty: defaults.",
              [("Source R", self.src_r), ("Source L", self.src_l), ("Source C", self.src_c),
-              ("Load R", self.load_r), ("Load C", self.load_c)]),
+              ("Load R", self.load_r), ("Load C", self.load_c), ("Receiver loads", self.rx_loads)]),
             ("Bode sweep", "Optional: the path's frequency response. Empty: automatic.",
              [("Sweep from", self.sweep_from), ("Sweep to", self.sweep_to), ("Sweep points", self.sweep_pts),
               ("Max bandwidth", self.max_bw)]),
@@ -599,10 +602,11 @@ class NetsPanel(SelectableRows, wx.Panel):
     def _fill_one(self, n: NetSpec):
         """The form shows one path (its own fields enabled again)."""
         self._multi = None
-        for ctrl in (self.net, self.driver, self.receivers, self.through):
+        for ctrl in (self.net, self.driver, self.receivers, self.through, self.rx_loads):
             ctrl.Enable(True)
         self.net.SetValue(n.name)
         self.through.SetValue(", ".join(n.through))
+        self.rx_loads.SetValue(format_receiver_loads(n.receiver_loads))
         self.on_net()
         if n.driver in self.driver.GetItems():
             self.driver.SetStringSelection(n.driver)
@@ -636,7 +640,7 @@ class NetsPanel(SelectableRows, wx.Panel):
             texts = {self._show(getattr(s, key), kind) for s in specs}
             shown[key] = texts.pop() if len(texts) == 1 else self.MIXED
             ctrl.SetValue(shown[key])
-        for ctrl in (self.net, self.driver, self.receivers, self.through):
+        for ctrl in (self.net, self.driver, self.receivers, self.through, self.rx_loads):
             ctrl.Enable(False)
         self._multi = shown
 
@@ -719,6 +723,13 @@ class NetsPanel(SelectableRows, wx.Panel):
             if not ok:
                 problems.append(f"{label} must be a frequency (e.g. 1Hz, 10MHz) or empty")
             extra[key] = v
+        try:                                # each receiver's own load: only receivers of this path
+            extra["receiver_loads"] = {p: v for p, v in parse_receiver_loads(self.rx_loads.GetValue()).items()}
+            stray = [p for p in extra["receiver_loads"] if p not in receivers]
+            if stray:
+                problems.append(f"receiver loads: {', '.join(stray)} not among the receiver pins")
+        except ValueError as e:
+            problems.append(str(e))
         pts, ok = self._optional(self.sweep_pts)
         if not ok or (pts is not None and pts != int(pts)):
             problems.append("sweep points must be a whole number or empty")

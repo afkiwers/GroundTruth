@@ -639,7 +639,7 @@ def load_pf_note(load_pf) -> str:
     8e-12 pF, nothing), or a board capacitor's value (1 µF), which the path's circuit then adds at every receiver on
     top of the board's parts (the user, 2026-11-26: "There is only one 1uF ... This really shouldn't be right?!?").
     "" when it is plausible or not set."""
-    if load_pf is None or LOAD_PF_PLAUSIBLE[0] <= load_pf <= LOAD_PF_PLAUSIBLE[1]:
+    if load_pf is None or load_pf == 0 or LOAD_PF_PLAUSIBLE[0] <= load_pf <= LOAD_PF_PLAUSIBLE[1]:   # 0: none, on purpose
         return ""
     from ..components.values import format_si
     if load_pf < LOAD_PF_PLAUSIBLE[0]:
@@ -783,15 +783,21 @@ def path_chain(board: Board, config: Config, spec) -> PathChain:
     r_src = spec.driver_ohms if spec.driver_ohms is not None else a.driver_ohms
     src_how = "path setting" if spec.driver_ohms is not None else "default"
     chain.source = [ChainPart("", "R source", f"{format_si(r_src, 'Ω')} ({src_how})", "resistor", setting=True)]
-    c_load = spec.load_pf if spec.load_pf is not None else a.load_pf
-    load_how = "path setting" if spec.load_pf is not None else "default"
-    chain.load = [ChainPart("", "C load", f"{format_si(c_load * 1e-12, 'F')} ({load_how})", "cap",
-                            route.receiver.net, gnd, setting=True)]
-    if spec.load_ohms is not None:
-        chain.load.append(ChainPart("", "R load", f"{format_si(spec.load_ohms, 'Ω')} (path setting)", "resistor",
-                                    route.receiver.net, gnd, setting=True))
-    for leg in chain.legs:                  # the same load at every receiver
-        leg.load = [replace(c, net=leg.nets[-1]) for c in chain.load]
+    def load_of(rx: str, net: str) -> list:
+        """The settings' load at one receiver: its own (receiver_loads), else the path's, else the default C."""
+        own_r, own_c = spec.receiver_loads.get(rx, (None, None))
+        r_l, c_l = spec.load_at(rx, a.load_pf)
+        how_c = "receiver" if own_c is not None else "path setting" if spec.load_pf is not None else "default"
+        out = [] if own_c is not None and not c_l else [
+            ChainPart("", "C load", f"{format_si(c_l * 1e-12, 'F')} ({how_c})", "cap", net, gnd, setting=True)]
+        if r_l is not None:
+            how_r = "receiver" if own_r is not None else "path setting"
+            out.append(ChainPart("", "R load", f"{format_si(r_l, 'Ω')} ({how_r})", "resistor", net, gnd,
+                                 setting=True))
+        return out
+    chain.load = load_of(route.receiver.pin, route.receiver.net)
+    for leg in chain.legs:                  # each receiver its own load
+        leg.load = load_of(leg.receiver, leg.nets[-1])
     note = load_pf_note(spec.load_pf)
     if note:
         chain.notes.append(note)
