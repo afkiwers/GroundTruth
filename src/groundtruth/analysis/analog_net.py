@@ -590,18 +590,21 @@ def analog_network(board: Board, config: Config, spec: NetSpec, receiver: str, l
         ckt.r(src, d, max(r_s, 1e-6))
     if spec.driver_pf:
         ckt.c(d, ckt.ground, spec.driver_pf * 1e-12)
-    load_pf = spec.load_pf if spec.load_pf is not None else a.load_pf
     for rx in spec.receivers:
         q = board.find_pin(rx)
-        if q is not None and q.net not in ground:
-            ckt.c(at(q), ckt.ground, load_pf * 1e-12)
-        if q is not None and q.net not in ground and spec.load_ohms:
+        # each receiver's own load (receiver_loads), else the path's: a scope at 50 Ω on one, a DUT's input
+        # capacitance on another
+        r_l, c_l = spec.load_at(rx, a.load_pf)
+        if q is not None and q.net not in ground and c_l:
+            ckt.c(at(q), ckt.ground, c_l * 1e-12)
+        if q is not None and q.net not in ground and r_l:
             # the load at every receiver, so each receiver's circuit is the same circuit (only the analysed one's
             # was loaded: two receivers, two circuits, audit 2026-11 E-10)
-            ckt.r(at(q), ckt.ground, spec.load_ohms)
+            ckt.r(at(q), ckt.ground, r_l)
     out = at(rcv)
-    if spec.load_ohms and not any((q := board.find_pin(rx)) is not None and q is rcv for rx in spec.receivers):
-        ckt.r(out, ckt.ground, spec.load_ohms)
+    r_rcv = spec.load_at(receiver, a.load_pf)[0]
+    if r_rcv and not any((q := board.find_pin(rx)) is not None and q is rcv for rx in spec.receivers):
+        ckt.r(out, ckt.ground, r_rcv)
     # a receiver behind a logic buffer or comparator on the path (an ADC's comparator input): the buffer is not
     # linear and its output is driven by nothing in the circuit, so the response there is 0 (−600 dB, with nothing
     # said); the response is the one at the buffer's input instead, a note says so
@@ -626,7 +629,7 @@ def analog_network(board: Board, config: Config, spec: NetSpec, receiver: str, l
                    for (nm, kind), ch in zip(opamps, amps.values())],
         "in": gnd(drv.net), "out": gnd(out_net),
         # what the symbolic H(s), the circuit as designed, leaves out (a note says so, symbolic.py)
-        "source_ohms": r_s, "load_ohms": spec.load_ohms or 0.0,
+        "source_ohms": r_s, "load_ohms": r_rcv or 0.0,
         # parts marked DNP: left out of the circuit as built (audit 2026-11, E-11: a DNP part with a model stayed in,
         # unlike in the DC bias and the shunts), named in a note
         "dnp": sorted(not_fitted)}

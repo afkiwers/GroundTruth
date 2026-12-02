@@ -2728,8 +2728,10 @@ def _source_load(config: Config, spec: NetSpec) -> tuple[PathSource, PathLoad]:
     a = config.analysis
     source = PathSource(spec.driver_ohms if spec.driver_ohms is not None else a.driver_ohms,
                         (spec.driver_nh or 0.0) * 1e-9, (spec.driver_pf or 0.0) * 1e-12)
-    load = PathLoad((spec.load_pf if spec.load_pf is not None else a.load_pf) * 1e-12 * max(len(spec.receivers), 1),
-                    spec.load_ohms)
+    # the receivers' loads together at the line's end: their capacitances added, their resistances in parallel
+    loads = [spec.load_at(rx, a.load_pf) for rx in spec.receivers] or [spec.load_at("", a.load_pf)]
+    rs = [r for r, _ in loads if r]
+    load = PathLoad(sum(c for _, c in loads) * 1e-12, 1.0 / sum(1.0 / r for r in rs) if rs else None)
     return source, load
 
 
@@ -3229,7 +3231,8 @@ def line_properties(res, spec, config) -> Optional[dict]:
             e["z_ohm"] for e in seg["series_r"])
     r_load = None
     if seg["to"] == "receiver":
-        for r in ([spec.load_ohms] if spec.load_ohms else []) + [e["z_ohm"] for e in seg["end_r"]]:
+        r_rx = spec.load_at(getattr(res, "receiver", ""), a.load_pf)[0]      # this receiver's own, else the path's
+        for r in ([r_rx] if r_rx else []) + [e["z_ohm"] for e in seg["end_r"]]:
             r_load = r if r_load is None else r_load * r / (r_load + r)
     gs = (r_src - z_first) / (r_src + z_first) if r_src is not None and z_first else None
     gl = (r_load - z_last) / (r_load + z_last) if r_load and z_last else 1.0

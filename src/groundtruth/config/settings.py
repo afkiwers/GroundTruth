@@ -108,6 +108,60 @@ class NetSpec:
     # the path's bandwidth limit (Hz): its −3 dB frequency at the receiver above it is a bandwidth_limit issue (an
     # ADC input's anti-alias filter, a sensor's); None: no limit
     max_bandwidth: Optional[float] = None
+    # a load of its own per receiver pin: {pin: (ohms or None, pF or None)}; None (or a pin not listed) takes the
+    # path's load_ohms / load_pf. A LISN's scope port at 50 Ω and its EUT port at the DUT's input capacitance in one
+    # path (the user, 2026-12-02: "I'd treat the DUT as black box and would simply specify load R & C")
+    receiver_loads: dict = field(default_factory=dict)
+
+    def load_at(self, receiver: str, default_pf: float) -> tuple[Optional[float], float]:
+        """(R in Ω or None for none, C in pF) at one receiver: its own load, else the path's, else the default C."""
+        r, c = self.receiver_loads.get(receiver, (None, None))
+        return (r if r is not None else self.load_ohms,
+                c if c is not None else (self.load_pf if self.load_pf is not None else default_pf))
+
+
+def parse_receiver_loads(text: str) -> dict:
+    """The Signal paths form's "Receiver loads" text as {pin: (ohms or None, pF or None)}: items split by ";", each
+    "PIN: R, C" ("J3.1: 50Ω, 0; J2.2: 20mΩ, 10uF"). A value is a resistance by an Ω / ohm unit, a capacitance by an
+    F unit, else by its place (first R, then C); a capacitance without a unit is in pF, with a prefix and no unit
+    below 0.001 in farads (as Load C reads it [A119]). Raises ValueError naming what it cannot read."""
+    out = {}
+    for item in (x.strip() for x in (text or "").split(";")):
+        if not item:
+            continue
+        pin, sep, rest = item.partition(":")
+        pin = pin.strip()
+        if not sep or not pin:
+            raise ValueError(f"receiver load {item!r}: write it as PIN: R, C (e.g. J3.1: 50Ω, 0)")
+        r = c = None
+        for k, v in enumerate(x.strip() for x in rest.split(",") if x.strip()):
+            low = v.lower()
+            if v == "-":
+                continue
+            is_r = low.endswith(("ω", "ohm", "ohms", "r")) or (k == 0 and not low.endswith("f"))
+            s = re.sub(r"(ohms?|ω|f)$", "", v.strip(), flags=re.I) if is_r or low.endswith("f") else v
+            x = parse_value(s.strip()) if s.strip() else None
+            if x is None:
+                raise ValueError(f"receiver load {pin}: cannot read {v!r}")
+            if v == "-":
+                continue
+            if is_r and r is None and not low.endswith("f"):
+                r = x
+            else:
+                c = float(f"{x / 1e-12:.12g}") if 0 < abs(x) < 1e-3 else x
+        out[pin] = (r, c)
+    return out
+
+
+def format_receiver_loads(loads: dict) -> str:
+    """The text parse_receiver_loads reads, with units ("J3.1: 50Ω, 0F; J2.2: 20mΩ, 10µF"); "" when none."""
+    items = []
+    for pin, (r, c) in loads.items():
+        parts = [format_si(r, "Ω") if r is not None else "-"]
+        if c is not None:
+            parts.append(format_si(c * 1e-12, "F") if c else "0F")
+        items.append(f"{pin}: {', '.join(parts)}")
+    return "; ".join(items)
 
 
 SWEEP_MIN_HZ = 0.01                       # the lowest frequency a Bode sweep may start at (near DC, never 0: log axis)
@@ -1364,6 +1418,13 @@ def net_problems(spec: NetSpec) -> list[str]:
             out.append(f"{key} must not be negative")
     if spec.load_ohms is not None and not spec.load_ohms > 0:
         out.append("load_ohms must be above 0 Ω (leave it out for no termination)")
+    for pin, (r, c) in spec.receiver_loads.items():
+        if pin not in spec.receivers:
+            out.append(f"receiver_loads: {pin} is not one of the receivers ({', '.join(spec.receivers)})")
+        if r is not None and not r > 0:
+            out.append(f"receiver_loads: {pin}'s R must be above 0 Ω (leave it out for the path's)")
+        if c is not None and not c >= 0:
+            out.append(f"receiver_loads: {pin}'s C must not be negative")
     for key in ("sweep_from", "sweep_to"):
         v = getattr(spec, key)
         if v is not None and not v >= SWEEP_MIN_HZ:
@@ -1620,6 +1681,11 @@ def config_from_data(data: Any) -> Config:
                                                                                  f"{where}.sweep_points")),
                 max_bandwidth=None if n.get("max_bandwidth") is None else _num(n.get("max_bandwidth"),
                                                                                f"{where}.max_bandwidth", "Hz"),
+                receiver_loads={str(pin): (None if (v or {}).get("load_ohms") is None
+                                           else _num(v["load_ohms"], f"{where}.receiver_loads.{pin}.load_ohms", "ohm"),
+                                           None if (v or {}).get("load_pf") is None
+                                           else _small(v["load_pf"], f"{where}.receiver_loads.{pin}.load_pf", "pF"))
+                                for pin, v in (n.get("receiver_loads") or {}).items()},
                 through=[str(x) for x in ([n["through"]] if isinstance(n.get("through"), str)
                                           else (n.get("through") or []))],
                 driver_return=n.get("driver_return"), receiver_return=n.get("receiver_return"),
@@ -2161,6 +2227,10 @@ class SettingsFile:
                 d["sweep_points"] = n.sweep_points
             if n.through:
                 d["through"] = list(n.through)
+            if n.receiver_loads:
+                d["receiver_loads"] = _flow({pin: _flow({k: v for k, v in (("load_ohms", r), ("load_pf", c))
+                                                         if v is not None})
+                                             for pin, (r, c) in n.receiver_loads.items()})
             for key in ("driver_return", "receiver_return"):
                 if getattr(n, key):
                     d[key] = getattr(n, key)

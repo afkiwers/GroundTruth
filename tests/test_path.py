@@ -815,3 +815,35 @@ def test_a_string_back_onto_the_path_stays_cut_at_its_node(tmp_path):
     c = path_chain(board, sc.config, spec)
     parts = [cp for _, items in c.branch_parts for cp, _ in items if cp.ref in ("C10", "R10")]
     assert sorted(p.ref for p in parts) == ["C10", "R10"] and all(not p.then for p in parts)
+
+
+def test_each_receiver_can_have_a_load_of_its_own(tmp_path):
+    """receiver_loads: a load per receiver pin over the path's Load R / Load C (a LISN's scope port at 50 Ω and its
+    EUT port at a device's input capacitance in one path): read and written by the settings, in the path's circuit
+    at that receiver only, and drawn there in its schematic."""
+    from dataclasses import replace
+    from conftest import make
+    from boardgen import opamp_path_board
+    from groundtruth.analysis.analog_net import analog_network
+    from groundtruth.analysis.route import path_chain
+    from groundtruth.config.settings import (NetSpec, SettingsFile, format_receiver_loads, net_problems,
+                                             parse_receiver_loads)
+    loads = parse_receiver_loads("U2.1: 50Ω, 0; U1.1: -, 10uF")
+    assert loads == {"U2.1": (50.0, 0.0), "U1.1": (None, 1e7)}
+    assert parse_receiver_loads(format_receiver_loads(loads)) == loads
+    with pytest.raises(ValueError):
+        parse_receiver_loads("U2.1 50")
+    spec = NetSpec("SIG_A", "U1.1", ["U2.1"], 20e6, 1e-9, through=["R2"], load_pf=7.0,
+                   receiver_loads={"U2.1": (50.0, 0.0)})
+    assert spec.load_at("U2.1", 5.0) == (50.0, 0.0) and spec.load_at("U9.9", 5.0) == (None, 7.0)
+    assert any("not one of the receivers" in p for p in net_problems(replace(spec, receiver_loads={"X.1": (1.0, None)})))
+    board, sc, _ = make(tmp_path, opamp_path_board(r_after="4k7", Gain="2"), "rl", nets=(spec,))
+    again = SettingsFile.load(sc.path).config.nets[0]
+    assert again.receiver_loads == {"U2.1": (50.0, 0.0)}
+    c = path_chain(board, sc.config, spec)
+    assert [p.name for p in c.load] == ["R load"] and "receiver" in c.load[0].value
+    # in the circuit: the receiver's own 50 Ω pulls its response down from the open one's
+    from groundtruth.analysis.simulate import bode_paths
+    gain = lambda s_: abs(bode_paths(board, replace(sc.config, nets=[s_]), ["SIG_A"], lambda *a: None)[0]  # noqa: E731
+                          .responses[0].h[0])
+    assert gain(spec) < 0.9 * gain(replace(spec, receiver_loads={}, load_pf=0.0))
