@@ -124,8 +124,26 @@ def parse_receiver_loads(text: str) -> dict:
     """The Signal paths form's "Receiver loads" text as {pin: (ohms or None, pF or None)}: items split by ";", each
     "PIN: R, C" ("J3.1: 50Ω, 0; J2.2: 20mΩ, 10uF"). A value is a resistance by an Ω / ohm unit, a capacitance by an
     F unit, else by its place (first R, then C); a capacitance without a unit is in pF, with a prefix and no unit
-    below 0.001 in farads (as Load C reads it [A119]). Raises ValueError naming what it cannot read."""
+    below 0.001 in farads (as Load C reads it [A119]). The settings file's form is read too (pasted from it:
+    "J3.1: {load_ohms: 50, load_pf: 0}, ..."). Raises ValueError naming what it cannot read."""
     out = {}
+    if "load_ohms" in (text or "") or "load_pf" in (text or ""):
+        # the settings file's form pasted in ({J3.1: {load_ohms: 50, load_pf: 0}, ...}, braces optional)
+        t = text.strip()
+        try:
+            data = _yaml().load(t if t.startswith("{") else "{" + t + "}")
+        except Exception as e:
+            raise ValueError(f"receiver loads: cannot read {text!r} ({e})") from None
+        if not isinstance(data, dict):
+            raise ValueError(f"receiver loads: cannot read {text!r}")
+        for pin, v in data.items():
+            v = v if isinstance(v, dict) else {}
+            try:
+                out[str(pin)] = (None if v.get("load_ohms") is None else _num(v["load_ohms"], f"{pin} load_ohms", "ohm"),
+                                 None if v.get("load_pf") is None else _small(v["load_pf"], f"{pin} load_pf", "pF"))
+            except ConfigError as e:
+                raise ValueError(str(e)) from None
+        return out
     for item in (x.strip() for x in (text or "").split(";")):
         if not item:
             continue

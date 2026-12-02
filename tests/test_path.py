@@ -831,6 +831,8 @@ def test_each_receiver_can_have_a_load_of_its_own(tmp_path):
     loads = parse_receiver_loads("U2.1: 50Ω, 0; U1.1: -, 10uF")
     assert loads == {"U2.1": (50.0, 0.0), "U1.1": (None, 1e7)}
     assert parse_receiver_loads(format_receiver_loads(loads)) == loads
+    # the settings file's form pasted into the field reads the same
+    assert parse_receiver_loads("U2.1: {load_ohms: 50, load_pf: 0}, U1.1: {load_pf: 10uF}") == loads
     with pytest.raises(ValueError):
         parse_receiver_loads("U2.1 50")
     spec = NetSpec("SIG_A", "U1.1", ["U2.1"], 20e6, 1e-9, through=["R2"], load_pf=7.0,
