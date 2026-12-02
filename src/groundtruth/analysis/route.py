@@ -648,7 +648,7 @@ def load_pf_note(load_pf) -> str:
     else:
         hint = ("a capacitor on the board is in the circuit already as itself; this one is added at every receiver "
                 "pin on top of it")
-    return (f"Load C {format_si(load_pf * 1e-12, 'F')} at each receiver: a pin's input is a few pF ({hint}). "
+    return (f"Loads: C {format_si(load_pf * 1e-12, 'F')} at each receiver: a pin's input is a few pF ({hint}). "
             "Empty: the default")
 
 

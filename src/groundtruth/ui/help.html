@@ -212,8 +212,8 @@ every two-pin part from it to another net (a filter capacitor or a pull-down to 
 rail's name); a part joining two of the path's nets (a feedback or speed-up part across a series part or an op-amp
 stage) is drawn as a bridge above it. A part not fitted is dashed and grey, marked ✗ and (DNP). In
 <b>blue</b>: what the path's own settings add to its circuit, not parts on the board: the
-driver's source resistance and, at the receiver, <b>Load C</b> (and <b>Load R</b> when set), with "(path setting)"
-or "(default)". Check them there: a board capacitor's value typed into Load C (1 µF) is added at every receiver pin
+driver's source resistance and, at the receiver, its <b>Loads</b> (C, and R when set), with "(path setting)"
+or "(default)". Check them there: a board capacitor's value typed as a load C (1 µF) is added at every receiver pin
 on top of the capacitor itself, and a value typed in farads into the pF field (8e-12) is nothing; either gets a ⚠
 note under the drawing. Double-click the schematic for it full size (Copy, Save as PNG); right-click to copy the
 image or the path as text. Parts to a reference net (not DNP) take their share of the current in Simulate. Status is
@@ -234,12 +234,12 @@ in the schematic: see <a href="#siglabels">Labelling a signal path</a>.</p>
   default (an AC-coupling capacitor, a resistor above 1 kΩ) is passed when named in <b>Pass through</b> (e.g.
   C12); when no path is found, the issue names the parts in the way. The source: <b>Source R</b> (Ω),
   <b>Source L</b> (nH, package and bond wire) and <b>Source C</b> (pF, its output capacitance), <b>Fall
-  time</b> when it differs from the rise time. The load: <b>Load C</b> (pF per receiver) and <b>Load R</b> (Ω,
-  a termination at the receivers). <b>Receiver loads</b> gives single receivers a load of their own over those two
-  (<code>PIN: R, C</code>, items split by ;, e.g. <code>J3.1: 50Ω, 0; J2.2: 14Ω, 10uF</code>: an instrument's 50 Ω
-  input on one, a device's input on another; both to ground in parallel, - for R keeps the path's; settings key
-  <code>receiver_loads</code>); the path's schematic draws each receiver's own. They are shown with their SI prefix and unit (3.3Ω, 12.4kΩ, 1.5nH, 8pF) and take
-  one when typed (8p, 1n, 12.4k); a plain number is in the field's own unit (8 in Load C: 8 pF), one below 0.001 in farads or henries (8e-12:
+  time</b> when it differs from the rise time. The load: <b>Loads</b> (read-only; a click opens a table): a row for all receivers (R and C to ground at each, a
+  termination and the input capacitance; empty: no R, the default C) and one per ticked receiver pin, whose own R and
+  C win there (an instrument's 50 Ω input on one, a device's input capacitors on another; settings keys
+  <code>load_ohms</code>, <code>load_pf</code>, <code>receiver_loads</code>); the path's schematic draws each
+  receiver's own. They are shown with their SI prefix and unit (3.3Ω, 12.4kΩ, 1.5nH, 8pF) and take
+  one when typed (8p, 1n, 12.4k); a plain number is in the field's own unit (8 as a load C: 8 pF), one below 0.001 in farads or henries (8e-12:
   8 pF). Empty fields use
   the defaults (25 Ω, 5 pF, no L, C or termination). The
   report shows the path per net: its stretches and parts with their |Z| at the worst harmonic. Parts from the

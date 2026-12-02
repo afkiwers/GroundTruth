@@ -559,7 +559,7 @@ def test_a_path_is_drawn_as_its_circuit_with_the_settings_parts_marked(tmp_path)
     blocked = path_chain(board, sc.config, NetSpec("SIG_A", "U1.1", ["U2.1"], 20e6, 1e-9))
     assert draw_path(blocked, ink) is None
     # a 1 µF Load C is a board capacitor's value, not a pin's input: the path says so (A119)
-    assert any(n.startswith("Load C 1µF at each receiver") for n in c.notes), c.notes
+    assert any(n.startswith("Loads: C 1µF at each receiver") for n in c.notes), c.notes
 
 
 def test_an_implausible_load_c_is_noted_with_what_was_probably_meant():
@@ -831,6 +831,12 @@ def test_each_receiver_can_have_a_load_of_its_own(tmp_path):
     loads = parse_receiver_loads("U2.1: 50Ω, 0; U1.1: -, 10uF")
     assert loads == {"U2.1": (50.0, 0.0), "U1.1": (None, 1e7)}
     assert parse_receiver_loads(format_receiver_loads(loads)) == loads
+    # a bulk capacitance with its F unit stays farads (1000 µF, not 0.001 pF); a bare µ prefix is a C, not a short
+    assert parse_receiver_loads("U1.1: 14Ω, 1000uF")["U1.1"] == (14.0, 1e9)
+    assert parse_receiver_loads("U1.1: {load_pf: 2mF}")["U1.1"] == (None, 2e9)
+    assert parse_receiver_loads("U1.1: 10u")["U1.1"] == (None, 1e7)
+    with pytest.raises(ValueError):
+        parse_receiver_loads("U1.1: 50; U1.1: 75")
     # the settings file's form pasted into the field reads the same
     assert parse_receiver_loads("U2.1: {load_ohms: 50, load_pf: 0}, U1.1: {load_pf: 10uF}") == loads
     with pytest.raises(ValueError):

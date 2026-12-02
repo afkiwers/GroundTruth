@@ -140,7 +140,7 @@ def parse_receiver_loads(text: str) -> dict:
             v = v if isinstance(v, dict) else {}
             try:
                 out[str(pin)] = (None if v.get("load_ohms") is None else _num(v["load_ohms"], f"{pin} load_ohms", "ohm"),
-                                 None if v.get("load_pf") is None else _small(v["load_pf"], f"{pin} load_pf", "pF"))
+                                 None if v.get("load_pf") is None else _cap_pf(v["load_pf"], f"{pin} load_pf"))
             except ConfigError as e:
                 raise ValueError(str(e)) from None
         return out
@@ -156,7 +156,8 @@ def parse_receiver_loads(text: str) -> dict:
             low = v.lower()
             if v == "-":
                 continue
-            is_r = low.endswith(("ω", "ohm", "ohms", "r")) or (k == 0 and not low.endswith("f"))
+            # by its place, but a bare p / n / u / µ prefix is a capacitance ("J2.2: 10u" is 10 µF, not a 10 µΩ short)
+            is_r = low.endswith(("ω", "ohm", "ohms", "r")) or (k == 0 and not low.endswith(("f", "p", "n", "u", "µ")))
             s = re.sub(r"(ohms?|ω|f)$", "", v.strip(), flags=re.I) if is_r or low.endswith("f") else v
             x = parse_value(s.strip()) if s.strip() else None
             if x is None:
@@ -165,8 +166,12 @@ def parse_receiver_loads(text: str) -> dict:
                 continue
             if is_r and r is None and not low.endswith("f"):
                 r = x
-            else:
-                c = float(f"{x / 1e-12:.12g}") if 0 < abs(x) < 1e-3 else x
+            else:                           # with an F unit: farads at any size (1000uF); else the pF rule
+                if c is not None:
+                    raise ValueError(f"receiver load {pin}: two capacitances ({rest.strip()}): write it as PIN: R, C")
+                c = float(f"{x / 1e-12:.12g}") if low.endswith("f") or 0 < abs(x) < 1e-3 else x
+        if pin in out:
+            raise ValueError(f"receiver load {pin} is given twice")
         out[pin] = (r, c)
     return out
 
@@ -959,6 +964,29 @@ def _mm(v: Any, what: str) -> float:
     return _num(v, what)
 
 
+def _cap_pf(v: Any, what: str) -> float:
+    """A receiver load's capacitance in pF: a value with an F unit is farads whatever its size ("1000uF", "2mF":
+    a DC-DC's bulk capacitance, which the below-0.001 rule of _small would take as pF), "8pF" or a plain number pF,
+    else as _small reads it."""
+    if isinstance(v, str) and v.strip().lower().endswith("f") and not v.strip().lower().endswith("pf"):
+        x = parse_value(v.strip()[:-1].strip())
+        if x is None:
+            raise ConfigError(f"{what}: cannot read number from {v!r}")
+        return float(f"{x / 1e-12:.12g}")
+    return _small(v, what, "pF")
+
+
+def _with_unit(x: float, unit: str, scale: float, read_unit: str):
+    """A value for the settings file with its SI prefix and unit ("10µF", "1Mohm") when that reads back exactly,
+    else the plain number (1234.567, 0.47: format_si rounds and has gaps)."""
+    text = format_si(x * scale, "Ω" if unit == "ohm" else unit).replace("Ω", "ohm")
+    try:
+        back = _cap_pf(text, "") if read_unit == "pF" else _num(text, "", read_unit)
+    except ConfigError:
+        return x
+    return text if "e" not in text.lower().replace("µ", "") and math.isclose(back, x, rel_tol=1e-12) else x
+
+
 def _yaml() -> YAML:
     """The YAML reader/writer: ruamel's round-trip mode keeps the user's comments, key order and quoting."""
     y = YAML()
@@ -1702,7 +1730,7 @@ def config_from_data(data: Any) -> Config:
                 receiver_loads={str(pin): (None if (v or {}).get("load_ohms") is None
                                            else _num(v["load_ohms"], f"{where}.receiver_loads.{pin}.load_ohms", "ohm"),
                                            None if (v or {}).get("load_pf") is None
-                                           else _small(v["load_pf"], f"{where}.receiver_loads.{pin}.load_pf", "pF"))
+                                           else _cap_pf(v["load_pf"], f"{where}.receiver_loads.{pin}.load_pf"))
                                 for pin, v in (n.get("receiver_loads") or {}).items()},
                 through=[str(x) for x in ([n["through"]] if isinstance(n.get("through"), str)
                                           else (n.get("through") or []))],
@@ -2246,8 +2274,10 @@ class SettingsFile:
             if n.through:
                 d["through"] = list(n.through)
             if n.receiver_loads:
-                d["receiver_loads"] = _flow({pin: _flow({k: v for k, v in (("load_ohms", r), ("load_pf", c))
-                                                         if v is not None})
+                # with units, as typed ("10µF", not 10000000.0 pF)
+                d["receiver_loads"] = _flow({pin: _flow({k: v for k, v in (
+                    ("load_ohms", None if r is None else _with_unit(r, "ohm", 1.0, "ohm")),
+                    ("load_pf", None if c is None else _with_unit(c, "F", 1e-12, "pF") if c else 0)) if v is not None})
                                              for pin, (r, c) in n.receiver_loads.items()})
             for key in ("driver_return", "receiver_return"):
                 if getattr(n, key):
