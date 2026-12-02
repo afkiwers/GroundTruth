@@ -1185,6 +1185,7 @@ class BodeView:
     error: str = ""
     notes: list = field(default_factory=list)
     layer_share: dict = field(default_factory=dict)
+    leg: str = ""           # a signal path's leg ("J1.2→J3.1"): a path with several receivers has a view per leg
 
     @property
     def net(self) -> str:
@@ -1193,7 +1194,7 @@ class BodeView:
 
     def label(self) -> str:
         """Its name in the view list."""
-        return f"{self.owner}  Bode / poles and zeros"
+        return f"{self.owner}  {self.leg + '  ' if self.leg else ''}Bode / poles and zeros"
 
 
 def unit_groups(owner: str, responses) -> list:
@@ -1207,12 +1208,18 @@ def unit_groups(owner: str, responses) -> list:
     return [(owner, ratios), (f"{owner} impedances", ohms)]
 
 
+def _leg_of(owner) -> str:
+    """A signal path's leg as the view list names it ("J1.2→J3.1"); "" for a power stage (no driver/receiver)."""
+    drv, rx = getattr(owner, "driver", ""), getattr(owner, "receiver", "")
+    return f"{drv}→{rx}" if isinstance(drv, str) and isinstance(rx, str) and drv and rx else ""
+
+
 def bode_views(res) -> list:
     """One BodeView per signal path, power stage (not a bridge's leg) and PDN rail of a Simulate with responses (two
     when its responses mix ratios and impedances: unit_groups)."""
     owners = list(getattr(res, "routes", ())) + [c for c in getattr(res, "converters", ())
                                                  if not getattr(c, "bridge", None)]
-    views = [BodeView(name, group) for r in owners if getattr(r, "responses", None) and not r.error
+    views = [BodeView(name, group, leg=_leg_of(r)) for r in owners if getattr(r, "responses", None) and not r.error
              for name, group in unit_groups(r.net, r.responses)]
     # a stage's load step: its output impedances, open and closed loop, and the voltages over time (load_step.py)
     views += [BodeView(c.load_step.responses[0].owner, list(c.load_step.responses))

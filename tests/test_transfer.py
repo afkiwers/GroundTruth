@@ -397,3 +397,19 @@ def test_a_doublet_cancels_only_where_it_cannot_change_the_response():
     assert cancel_doublets([pr], [zr])[2] == 1
     w = 2 * math.pi * np.geomspace(1, 1e6, 2000)
     assert np.max(np.abs(np.abs((1j * w - zr) / (1j * w - pr)) * pr / zr - 1)) < 1e-3
+
+
+def test_a_path_with_several_receivers_names_each_bode_view_by_its_leg():
+    """One Bode view per receiver leg, each named by it (three views of one net were indistinguishable)."""
+    from types import SimpleNamespace
+    from groundtruth.analysis.transfer import Response, bode_views
+    f = np.logspace(3, 6, 20)
+    routes = [SimpleNamespace(net="N", driver="J1.2", receiver=rx, error="",
+                              responses=[Response(f"N: J1.2 → {rx}", "N", "ratio", f, np.ones_like(f, complex))])
+              for rx in ("J2.2", "J3.1")]
+    stage = SimpleNamespace(net="SW", error="", bridge=None,
+                            responses=[Response("SW: loop", "SW", "ratio", f, np.ones_like(f, complex))])
+    labels = [v.label() for v in bode_views(SimpleNamespace(routes=routes, converters=[stage], pdn=[]))]
+    assert "N  J1.2→J2.2  Bode / poles and zeros" in labels
+    assert "N  J1.2→J3.1  Bode / poles and zeros" in labels
+    assert "SW  Bode / poles and zeros" in labels
