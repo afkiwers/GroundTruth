@@ -360,6 +360,21 @@ def copper_graph(board: Board, nets: set) -> "_Graph":
                 for end in (t.start, t.end):        # the copper between them is this track's (its width, its uuid)
                     g.edge(node, g.node(layer, end), math.dist(obj.position, end), ("track", t))
 
+    # A via whose copper overlaps a pad on a layer is joined to it there (a via in pad). Before, they met only when
+    # both centres were the same point: a board's vias 10-20 µm off their 0402 pads' centres, carrying the route
+    # on In1.Cu, left two SPI paths "unrouted" (2026-12-06; KiCad's DRC: connected).
+    for v in vias:
+        disc = SPoint(v.position).buffer(v.size / 2, quad_segs=8)
+        for layer in v.layers:
+            if layer not in trees:
+                continue
+            tree, items = trees[layer]
+            for idx in tree.query(disc, predicate="intersects"):
+                kind, p, _ = items[idx]
+                if kind == "pad" and p.net == v.net:
+                    g.edge(g.node(layer, v.position), g.node(layer, p.position), math.dist(v.position, p.position),
+                           ("pad", p, layer))
+
     # Copper pours of the route's nets (power stages carry their current in pours, not tracks): every pad, via
     # and track end touching the same filled polygon is connected through it. The step becomes a "zone"
     # segment; the solver then treats the pour as copper with its own current distribution, not as a line.
