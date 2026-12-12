@@ -3170,37 +3170,49 @@ def test_plane_screening_is_a_preference_with_an_info_button_that_opens_the_help
     assert opened == [("screening", "")]
 
 
-def test_the_generic_terminal_sheet_is_a_choice_and_a_value_in_preferences(app, frame, monkeypatch):
-    """Preferences > Simulation > "Generic terminal R": a choice, "From the settings file" by default (its value stands,
-    no override; on when the file does not say); "on" / "off" set analysis.generic_terminal_sheet for this
-    computer, "on" with the value typed (0.5 mOhm by default); an unreadable value keeps the file's / built-in
-    one; an old ticked ui.json value reads as "on"."""
-    from groundtruth.ui.prefs_dialog import PreferencesDialog, defaults, overrides
-    assert overrides(defaults({})) == {}
+def test_the_terminal_sheet_resistance_is_on_or_off_and_a_value_in_preferences(app, frame, monkeypatch):
+    """Preferences > Simulation > "Terminal Sheet Resistance": on or off (no "From the settings file"), on with
+    0.5mOhm shown by default; Preferences always set analysis.generic_terminal_sheet (and, on, the value typed);
+    an unreadable value keeps the built-in one; an empty value is refused on OK while on; old ui.json values
+    (the settings-file choice, ticks) read as on."""
+    from groundtruth.ui.prefs_dialog import FROM_FILE, PreferencesDialog, defaults, overrides
+    assert defaults({})["generic_terminal"] == "on" and defaults({})["generic_terminal_ohms"] == "0.5mOhm"
+    assert overrides(defaults({})) == {"generic_terminal_sheet": True, "generic_terminal_sheet_ohms": 0.5e-3}
     with PreferencesDialog(frame, defaults({})) as dlg:
-        assert dlg.generic_terminal.GetStringSelection() == "From the settings file"
-        assert dlg.generic_terminal_ohms.GetValue() == ""
-        dlg.generic_terminal.SetStringSelection("on")
+        assert [dlg.generic_terminal.GetString(i) for i in range(dlg.generic_terminal.GetCount())] == ["on", "off"]
+        assert dlg.generic_terminal.GetStringSelection() == "on"
+        assert dlg.generic_terminal_ohms.GetValue() == "0.5mOhm"
+        assert dlg.generic_terminal_ohms.IsEnabled()
         dlg.generic_terminal_ohms.SetValue("0.8mOhm")
         v = dlg.values()
+        dlg.generic_terminal.SetStringSelection("off")
+        dlg._generic_value_enabled()
+        assert not dlg.generic_terminal_ohms.IsEnabled()
     assert v["generic_terminal"] == "on" and v["generic_terminal_ohms"] == "0.8mOhm"
     assert overrides(defaults(v)) == {"generic_terminal_sheet": True, "generic_terminal_sheet_ohms": 0.8e-3}
     assert overrides(defaults(dict(v, generic_terminal_ohms="lots"))) == {"generic_terminal_sheet": True}
-    assert overrides(defaults(dict(v, generic_terminal="From the settings file"))) ==         {"generic_terminal_sheet_ohms": 0.8e-3}
     assert overrides(defaults(dict(v, generic_terminal="off"))) == {"generic_terminal_sheet": False}
-    assert overrides(defaults(dict(v, generic_terminal=True)))["generic_terminal_sheet"] is True     # an old tick
-    assert overrides(defaults(dict(v, generic_terminal_ohms=""))) == {"generic_terminal_sheet": True}   # the file's
+    # old ui.json values: the settings-file choice, ticks, junk and a missing value read as the default, on
+    for old in (FROM_FILE, True, False, None, "junk"):
+        assert defaults(dict(v, generic_terminal=old))["generic_terminal"] == "on", old
+    assert defaults(dict(v, generic_terminal="off"))["generic_terminal"] == "off"
+    assert defaults({"generic_terminal_ohms": ""})["generic_terminal_ohms"] == "0.5mOhm"      # an old empty value
     assert overrides(defaults(dict(v, generic_terminal_ohms="0"))) == {"generic_terminal_sheet": True,
                                                                         "generic_terminal_sheet_ohms": 0.0}
     from groundtruth.ui.prefs_dialog import generic_ohms_problem
-    assert generic_ohms_problem("") is None and generic_ohms_problem("0") is None
+    assert generic_ohms_problem("0") is None and generic_ohms_problem("0.5mOhm") is None
+    assert generic_ohms_problem("") and generic_ohms_problem("  ")
     assert generic_ohms_problem("-1mOhm") and generic_ohms_problem("abc")
-    # OK is refused while the ticked value can't be read, accepted once it can
+    # OK is refused while the value is empty or can't be read, accepted once it can (and while off)
     shown = []
     import groundtruth.ui.prefs_dialog as pd
     monkeypatch.setattr(pd, "message_box", lambda *a, **k: shown.append(a[0]))
     with PreferencesDialog(frame, defaults({})) as dlg:
-        dlg.generic_terminal.SetStringSelection("on")
+        dlg.generic_terminal_ohms.SetValue("")
+        evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+        dlg._on_ok(evt)
+        assert shown and not evt.GetSkipped()
+        shown.clear()
         dlg.generic_terminal_ohms.SetValue("abc")
         evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
         dlg._on_ok(evt)
@@ -3209,15 +3221,20 @@ def test_the_generic_terminal_sheet_is_a_choice_and_a_value_in_preferences(app, 
         evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
         dlg._on_ok(evt)
         assert evt.GetSkipped()
+        dlg.generic_terminal_ohms.SetValue("")
+        dlg.generic_terminal.SetStringSelection("off")
+        evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+        dlg._on_ok(evt)
+        assert evt.GetSkipped()
 
 
 def test_generic_ohms_problem_and_the_red_mark_cleared_by_editing(app, frame, monkeypatch):
-    """generic_ohms_problem: empty, 0, 0.5mOhm fine; a bare 0.5 (0.5 Ω/□: meant as mΩ), text and negatives refused. A
+    """generic_ohms_problem: 0, 0.5mOhm fine; empty, a bare 0.5 (0.5 Ω/□: meant as mΩ), text and negatives refused. A
     refused OK marks the field red, and editing the field clears the mark."""
     from groundtruth.ui import prefs_dialog as pd
-    for ok in ("", "  ", "0", "0.5mOhm", "0.1"):
+    for ok in ("0", "0.5mOhm", "0.1"):
         assert pd.generic_ohms_problem(ok) is None, ok
-    for bad in ("0.5", "abc", "-1m", "-1mOhm"):
+    for bad in ("", "  ", "0.5", "abc", "-1m", "-1mOhm"):
         assert pd.generic_ohms_problem(bad), bad
     assert "far more" in pd.generic_ohms_problem("0.5")
     monkeypatch.setattr(pd, "message_box", lambda *a, **k: None)

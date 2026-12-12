@@ -55,22 +55,27 @@ def test_a_settings_file_without_the_key_reads_generic_on_and_false_reads_off():
 
 
 def test_the_terminal_sheet_choice_maps_to_overrides_and_old_ticks_migrate():
-    """prefs_dialog: generic_choice reads the string, an old true as "on", an old false or nothing as the settings
-    file's; overrides sets generic_terminal_sheet for on / off, nothing for the file's, and no ohms while off."""
+    """prefs_dialog: generic_choice reads "on" / "off"; the settings-file choice, an old tick, nothing or junk all
+    mean the default "on"; overrides always sets generic_terminal_sheet, and the value only while on."""
     from groundtruth.ui import prefs_dialog as pd
-    assert pd.GENERIC_TERMINAL == (pd.FROM_FILE, "off", "on")
-    assert pd.generic_choice(True) == "on" and pd.generic_choice(False) == pd.FROM_FILE
-    assert pd.generic_choice(None) == pd.FROM_FILE and pd.generic_choice("off") == "off"
-    assert pd.generic_choice("on") == "on" and pd.generic_choice("junk") == pd.FROM_FILE
+    assert pd.GENERIC_TERMINAL == ("on", "off")
+    assert pd.generic_choice(True) == "on" and pd.generic_choice(False) == "on"
+    assert pd.generic_choice(None) == "on" and pd.generic_choice("off") == "off"
+    assert pd.generic_choice("on") == "on" and pd.generic_choice("junk") == "on"
+    assert pd.generic_choice("From the settings file") == "on"
     assert pd.defaults({"generic_terminal": True})["generic_terminal"] == "on"
-    assert pd.defaults({"generic_terminal": False})["generic_terminal"] == pd.FROM_FILE
-    assert pd.defaults({})["generic_terminal"] == pd.FROM_FILE
+    assert pd.defaults({"generic_terminal": False})["generic_terminal"] == "on"
+    assert pd.defaults({})["generic_terminal"] == "on"
+    assert pd.defaults({})["generic_terminal_ohms"] == "0.5mOhm"
+    assert pd.defaults({"generic_terminal_ohms": ""})["generic_terminal_ohms"] == "0.5mOhm"
     on = pd.overrides({"generic_terminal": "on", "generic_terminal_ohms": "0.8mOhm"})
     assert on["generic_terminal_sheet"] is True and on["generic_terminal_sheet_ohms"] == pytest.approx(0.8e-3)
     off = pd.overrides({"generic_terminal": "off", "generic_terminal_ohms": "0.8mOhm"})
-    assert off["generic_terminal_sheet"] is False and "generic_terminal_sheet_ohms" not in off
-    file = pd.overrides({"generic_terminal": pd.FROM_FILE, "generic_terminal_ohms": ""})
-    assert "generic_terminal_sheet" not in file and "generic_terminal_sheet_ohms" not in file
+    assert off == {"generic_terminal_sheet": False}
+    default = pd.overrides({})
+    assert default["generic_terminal_sheet"] is True and default["generic_terminal_sheet_ohms"] == pytest.approx(0.5e-3)
+    old = pd.overrides({"generic_terminal": pd.FROM_FILE, "generic_terminal_ohms": ""})
+    assert old == default
 
 
 def test_a_new_settings_file_writes_the_option_and_reads_it_back(tmp_path):
