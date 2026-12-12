@@ -25,3 +25,4 @@ docs/NEXT_STEPS.md
 # a handover between machines: local only (names boards, customers, machines)
 RESTORE.md
 claude_memory/
+groundtruth-bode.json
