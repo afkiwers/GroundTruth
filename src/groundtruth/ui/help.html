@@ -2005,10 +2005,10 @@ they are stored in <code>%LOCALAPPDATA%\GroundTruth\ui.json</code>. Hover over a
   <b>(i)</b> button beside it for <a href="#screening">what it does, what it costs and when to turn it off</a>.
   <i>From the settings file</i>: its <code>analysis.plane_screening</code> (on when not set); the command line has
   <code>--plane-screening on|off</code>.</td></tr>
-<tr><td valign="top"><b>Generic terminal R</b></td><td>The generic Terminal Sheet
+<tr><td valign="top"><b>Terminal Sheet Resistance</b></td><td>The generic Terminal Sheet
   Resistance for parts without their own value:
-  <i>On</i>, <i>Off</i> or <i>From the settings file</i> (the default), and a value (empty: the settings file's value,
-  else 0.5 mΩ per square; 0 means perfect terminals, nothing generic; a value that can't be read refuses OK).
+  <i>On</i> (the default) or <i>Off</i>, and a value (default 0.5 mΩ per square; 0 means perfect terminals, nothing
+  generic; an empty value or one that can't be read refuses OK; greyed while Off). Set per computer here: the plugin always uses Preferences.
   <b>What is assumed:</b> 0.5 mΩ per square is an SMD part's end cap of about 35 µm copper-equivalent metal with its
   solder, an estimate by category, not a measured value. On: every lumped part
   without its own <b>Terminal Sheet Resistance</b> / <b>Terminal Metal</b> field gets that sheet, so the copper under
@@ -2018,9 +2018,10 @@ they are stored in <code>%LOCALAPPDATA%\GroundTruth\ui.json</code>. Hover over a
   <code>0</code> is a perfect plate it was given, and stays one; a field that is written but can't be read keeps the
   perfect plate too, and a note names the part). The value is an estimate by category: when any part
   got it, the run says so (a note in the Results tab's summary line and in the report, naming the parts and how many
-  carry their own value). <i>From the settings file</i>: its <code>analysis.generic_terminal_sheet</code> and
-  <code>analysis.generic_terminal_sheet_ohms</code> (on, 0.5 mΩ per square, when not set); the command line has
-  <code>--generic-terminal-sheet on|off</code> and <code>--generic-terminal-sheet-ohms 0.5mOhm</code>.</td></tr>
+  carry their own value). The settings file's <code>analysis.generic_terminal_sheet</code> and
+  <code>analysis.generic_terminal_sheet_ohms</code> (on, 0.5 mΩ per square, when not set) apply to the command line
+  (<code>groundtruth simulate</code>), which also has <code>--generic-terminal-sheet on|off</code> and
+  <code>--generic-terminal-sheet-ohms 0.5mOhm</code>; the plugin does not read them.</td></tr>
 <tr><td valign="top"><b>All cores</b> (opt-in)</td><td>"Use every core": Solver threads <i>auto</i> uses every
   physical core (not at most 4), and after the first frequencies the refinement solves up to 4 frequencies per net or
   power stage at once while cores would otherwise wait, with its solve budget raised as much. It helps big machines
@@ -2535,7 +2536,7 @@ terminal over that side's pads too: the current crossing the pad shares itself w
 Every run that used it says so in its notes (the Results tab's summary line, the report), naming the parts that got
 it and how many carry a value of their own; give those parts the field to replace it. A part's own field always
 wins, <code>0</code> included (a perfect terminal it was given).</p>
-<p><b>Off</b> (Preferences, <b>Generic terminal R</b>, or <code>analysis.generic_terminal_sheet: false</code>): a
+<p><b>Off</b> (Preferences, <b>Terminal Sheet Resistance</b> <i>Off</i>; on the command line <code>analysis.generic_terminal_sheet: false</code>): a
 part without a value is a perfect conductor over its pads. That is not physical: a perfect plate takes all the
 current within the transfer length, about 0.1 mm of the pad's edge, so the pad reads <b>dark with a bright rim</b>
 and its copper carries next to nothing. On a real board the copper under the pad carries its share across the
@@ -2875,7 +2876,7 @@ smaller but dense, which a regular grid lets it apply with FFTs.</p>
     pad): the current hands over to the part where the copper brings it to the pad, mostly at the edge it arrives
     at, falling off across the pad, not at a few points of it. A part whose terminal isn't given gets the generic
     terminal sheet, 0.5 mΩ per square (an SMD end cap of about 35 µm copper-equivalent metal with its solder, an
-    estimate), and the results say which parts got it; with Preferences' <b>Generic terminal R</b> <i>Off</i> (or
+    estimate), and the results say which parts got it; with Preferences' <b>Terminal Sheet Resistance</b> <i>Off</i> (on the command line
     <code>analysis.generic_terminal_sheet: false</code>) such a terminal is a perfect conductor instead, and its pad
     reads <b>dark with a sharp bright rim</b>: the cue to give it. An inductor's clip or a capacitor's or resistor's end cap is thin, about as resistive as the board
     copper under it (0.17-0.77 mΩ per square), and then shares the pad's current with the copper across the whole pad.
