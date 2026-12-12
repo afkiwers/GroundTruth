@@ -119,10 +119,11 @@ def test_a_current_taken_out_at_a_lid_hands_over_like_a_contact():
     assert r == pytest.approx(rs * (10.0 / w) + rs * lam / w / math.tanh(L / lam), rel=0.002)
 
 
-def _buck(tmp_path, name, pins=None, tab_mm=None, monkeypatch=None, fields=None):
+def _buck(tmp_path, name, pins=None, tab_mm=None, monkeypatch=None, fields=None, **analysis):
     """tests/boardgen.discrete_buck_board's F.Cu (Q1's drain on the VIN pour, its 1.2 × 1.6 mm pads) with its stage
     configured, Q1's pin values `pins` and symbol fields `fields`, simulate.TAB_MM as tab_mm: (board, model on a
-    0.1 mm grid)."""
+    0.1 mm grid); `analysis` are analysis settings (generic_terminal_sheet=False for a part without a field that
+    must stay a perfect plate: the generic sheet is on by default)."""
     from boardgen import discrete_buck_board
     from conftest import make
     from groundtruth.analysis import simulate
@@ -130,7 +131,7 @@ def _buck(tmp_path, name, pins=None, tab_mm=None, monkeypatch=None, fields=None)
     gen = discrete_buck_board()
     if fields:
         gen.fields("Q1", **fields)
-    board, sc, _ = make(tmp_path, gen, name, nets=())
+    board, sc, _ = make(tmp_path, gen, name, nets=(), **analysis)
     sc.set_converters([ConverterSpec("buck 5V", "VIN", "GND", "SW", ["Q1"], ["Q2"], f_sw=400e3, i_out=3.0,
                                      v_in=24.0, v_out=5.0)])
     if pins:
@@ -144,34 +145,35 @@ def _buck(tmp_path, name, pins=None, tab_mm=None, monkeypatch=None, fields=None)
 
 
 def test_a_switch_with_a_tab_is_soldered_over_it_and_narrow_pads_are_not(tmp_path, monkeypatch):
-    """simulate.switch_lids: a power-stage switch's side with a pad at least TAB_MM wide (a silicon FET's drain tab)
+    """(Generic terminal sheet off: the parts have no field, and a generic sheet would spread every side evenly.)
+    simulate.switch_lids: a power-stage switch's side with a pad at least TAB_MM wide (a silicon FET's drain tab)
     is a lid soldered over its pads, and the stage's currents enter it there (power._area_shares); narrower pads (a
     GaN FET's bars) keep the even spread [A51]; the pin value `entry` (tab | even) overrides the size."""
     from groundtruth.analysis.power import _area_shares
     from groundtruth.solver.peec import LidNode
-    board, st = _buck(tmp_path, "tab")
+    board, st = _buck(tmp_path, "tab", generic_terminal_sheet=False)
     assert set(st.side_lids) >= {("Q1", "VIN"), ("Q1", "SW"), ("Q2", "SW"), ("Q2", "GND")}
     assert {b.name for b in st.branches if b.kind == "bond"} >= {"Q1", "Q2"}
     drain = [p for p in board.footprint("Q1").pads if p.net == "VIN"]
     assert _area_shares(st, drain, "F.Cu", 1.0) == [(st.side_lids[("Q1", "VIN")], 1.0)]
-    _, narrow = _buck(tmp_path, "narrow", tab_mm=2.0, monkeypatch=monkeypatch)
+    _, narrow = _buck(tmp_path, "narrow", tab_mm=2.0, monkeypatch=monkeypatch, generic_terminal_sheet=False)
     assert not [k for k in narrow.side_lids if k[0] in ("Q1", "Q2")]      # C1's (a lumped part) stay
     assert not any(b.kind == "bond" and b.name in ("Q1", "Q2") for b in narrow.branches)
     assert all(not isinstance(n, LidNode) for n, _ in _area_shares(narrow, drain, "F.Cu", 1.0))
-    _, forced = _buck(tmp_path, "forced", pins={"entry": "tab"}, tab_mm=2.0, monkeypatch=monkeypatch)
+    _, forced = _buck(tmp_path, "forced", pins={"entry": "tab"}, tab_mm=2.0, monkeypatch=monkeypatch, generic_terminal_sheet=False)
     assert {k for k in forced.side_lids if k[0] != "C1"} == {("Q1", "VIN"), ("Q1", "SW")}
     monkeypatch.setattr("groundtruth.analysis.simulate.TAB_MM", 1.0)
-    _, even = _buck(tmp_path, "even", pins={"entry": "even"})
+    _, even = _buck(tmp_path, "even", pins={"entry": "even"}, generic_terminal_sheet=False)
     assert ("Q1", "VIN") not in even.side_lids and ("Q2", "SW") in even.side_lids
 
 
 def test_a_tab_takes_its_current_at_the_edge_the_copper_brings_it_to(tmp_path):
-    """Q1's drain pad (x 14.9-16.1 mm) fed from the VIN pour on its left: soldered as a tab, its current hands over
+    """(Generic terminal sheet off, as the parts have no field.) Q1's drain pad (x 14.9-16.1 mm) fed from the VIN pour on its left: soldered as a tab, its current hands over
     within the transfer length (~0.14 mm) of the pad's left edge, so the copper under the pad's middle carries
     almost none; spread evenly over the pad (entry:even, as before) about half of it still crosses the middle."""
     from groundtruth.analysis.power import _area_shares, dc_path
-    board, tab = _buck(tmp_path, "edge")
-    _, even = _buck(tmp_path, "edge_even", pins={"entry": "even"})
+    board, tab = _buck(tmp_path, "edge", generic_terminal_sheet=False)
+    _, even = _buck(tmp_path, "edge_even", pins={"entry": "even"}, generic_terminal_sheet=False)
     drain = [p for p in board.footprint("Q1").pads if p.net == "VIN"]
 
     def density(st, x):
@@ -288,13 +290,16 @@ def test_a_pad_covers_its_whole_length_at_any_grid_offset(tmp_path, offset):
     assert base - same == pytest.approx(r_cu / 2 * squares, rel=0.01)
 
 
+@pytest.mark.parametrize("generic", [False, True])
 @pytest.mark.parametrize("d", [0.2, 0.4, 0.8])
-def test_pads_of_two_nets_closer_than_a_cell_never_share_a_node(tmp_path, d):
+def test_pads_of_two_nets_closer_than_a_cell_never_share_a_node(tmp_path, d, generic):
     """Two pads of a part 0.1 mm apart, each on a pour of its own net with the same 0.1 mm gap: a cell half a pitch
     round either pad's outline overlaps both (cells_overlap [A88]), but a node holds one net's copper
     (peec.Grid.label), so neither pad, nor the part's lids (part_lid's bonds), nor a current fed in at a pad
     (power._pad_nodes) takes a node of the other net, at any grid offset: a node in both would short the two nets.
-    Each pad keeps at least one node."""
+    Each pad keeps at least one node. Without the generic terminal sheet each pad has one lid (a perfect plate); with
+    it (the default) a pad's terminal is a sheet with a bond per node, so there are more lids but each still holds
+    one net."""
     from boardgen import BoardGen
     from conftest import make
     from groundtruth.analysis import simulate
@@ -306,7 +311,8 @@ def test_pads_of_two_nets_closer_than_a_cell_never_share_a_node(tmp_path, d):
     g.footprint("C1", "1u", "Capacitor_SMD:Fake_0402", (10.0, 10.0), [
         {"number": 1, "at": (-0.35, 0.0), "net": "A", "size": (0.6, 0.6)},
         {"number": 2, "at": (0.35, 0.0), "net": "B", "size": (0.6, 0.6)}])
-    board, sc, _ = make(tmp_path, g, f"gap{int(d * 10)}", nets=())
+    board, sc, _ = make(tmp_path, g, f"gap{int(d * 10)}{int(generic)}", nets=(),
+                        generic_terminal_sheet=generic)
     sc.set_component("C1", ComponentModel("cap", {"C": 1e-6, "ESR": 0.01}))
     pa, pb = board.find_pin("C1.1"), board.find_pin("C1.2")
     for offset in (0.0, 0.125, 0.25, 0.375, 0.5):
@@ -324,7 +330,7 @@ def test_pads_of_two_nets_closer_than_a_cell_never_share_a_node(tmp_path, d):
         for b in st.branches:
             if b.kind == "bond" and b.name == "C1":
                 bonded.setdefault(b.b, set()).add(net_at(b.a))
-        assert len(bonded) == 2 and all(len(nets) == 1 for nets in bonded.values()), offset
+        assert (generic or len(bonded) == 2) and len(bonded) >= 2 and all(len(nets) == 1 for nets in bonded.values()), offset
 
 
 def _r_sheet_cu() -> float:
@@ -386,8 +392,8 @@ def test_a_fed_tab_sheet_conducts_beside_the_copper_and_takes_its_current_evenly
 
 def test_a_switch_tab_reads_its_terminal_sheet_resistance(tmp_path):
     """simulate.switch_lids takes a tab switch's Terminal Sheet Resistance (the HTTP lib's field [A70]): Q1's drain
-    tab is then a sheet whose nodes the stage's current enters evenly (power._area_shares); without it, as before, a
-    perfect plate taking it all at its lid."""
+    tab is then a sheet whose nodes the stage's current enters evenly (power._area_shares); without it and with the
+    generic terminal sheet switched off (it is on by default) a perfect plate taking it all at its lid."""
     from groundtruth.analysis.power import _area_shares
     board, st = _buck(tmp_path, "sheet", fields={"Terminal Sheet Resistance": "0.1mOhm"})
     tops = st.side_spread[("Q1", "VIN")]
@@ -398,7 +404,7 @@ def test_a_switch_tab_reads_its_terminal_sheet_resistance(tmp_path):
     shares = _area_shares(st, drain, "F.Cu", 1.0)
     assert {n for n, _ in shares} == set(tops)
     assert [a for _, a in shares] == pytest.approx([1.0 / len(tops)] * len(tops))
-    _, plain = _buck(tmp_path, "plain")
+    _, plain = _buck(tmp_path, "plain", generic_terminal_sheet=False)
     assert not plain.side_spread and ("Q1", "VIN") in plain.side_lids
 
 
@@ -408,7 +414,8 @@ def test_a_fets_tab_sheet_lengthens_its_transfer_and_shares_the_current_with_the
     R_cu ∥ R_tab under the die's contact r_c = R·A [A68], so the transmission-line contact [Berger 1972] has
     λ' = √(r_c / (R_cu ∥ R_tab)) and the copper carries R_tab / (R_cu + R_tab) of the lateral current:
     I_cu(u) = R_tab / (R_cu + R_tab) · sinh((L−u)/λ')/sinh(L/λ'). The tab equal to the copper: half, λ' = √2·λ.
-    Without the field the tab adds nothing beside the copper: I_cu(u) = sinh((L−u)/λ)/sinh(L/λ)."""
+    Without the field (and the generic terminal sheet switched off, it is on by default) the tab adds nothing beside
+    the copper: I_cu(u) = sinh((L−u)/λ)/sinh(L/λ)."""
     from boardgen import fet_tab_board
     from conftest import make
     from groundtruth.analysis import simulate
@@ -418,7 +425,7 @@ def test_a_fets_tab_sheet_lengthens_its_transfer_and_shares_the_current_with_the
 
     def profile(name, metal):
         """The copper's density along the tab (x 14-24, y 8) over the strip's before it (x 9), 1 A U1 -> U2."""
-        board, sc, _ = make(tmp_path, fet_tab_board(metal), name, nets=())
+        board, sc, _ = make(tmp_path, fet_tab_board(metal), name, nets=(), generic_terminal_sheet=False)
         sc.set_component("Q1", ComponentModel("resistor", {"R": r_fet}))
         sc.set_component_pins("Q1", {"bond": 0.0})
         st = simulate.BoardModel(board, sc.config).build((2.0, 4.0, 32.0, 12.0), ["F.Cu"], {"PWR", "OUT"}, 0.1, False)
@@ -480,7 +487,8 @@ def test_the_terminal_current_shown_with_the_copper_is_the_whole_lateral_current
 
 def _die_profile(tmp_path, name, metal, gt):
     """boardgen.fet_tab_board's Q1 (a 6.5 mΩ FET, its drain tab x 14-24 mm, 2.1 mm wide) with its Terminal Sheet
-    Resistance `metal` and GT field `gt`, soldered perfectly: the copper's density along the tab (y 8) over the
+    Resistance `metal` (None: none, and the generic terminal sheet is off, so a perfect plate) and GT field `gt`,
+    soldered perfectly: the copper's density along the tab (y 8) over the
     strip's before it (x 9) with 1 A from U1 to U2, as a function of u (mm from the tab's left edge); and the model."""
     from boardgen import fet_tab_board
     from conftest import make
@@ -490,7 +498,7 @@ def _die_profile(tmp_path, name, metal, gt):
     g = fet_tab_board(metal)
     if gt:
         g.fields("Q1", GT=gt)
-    board, sc, _ = make(tmp_path, g, name, nets=())
+    board, sc, _ = make(tmp_path, g, name, nets=(), generic_terminal_sheet=False)    # no field: a plate
     sc.set_component("Q1", ComponentModel("resistor", {"R": 6.5e-3}))
     sc.set_component_pins("Q1", {"bond": 0.0})
     st = simulate.BoardModel(board, sc.config).build((2.0, 4.0, 32.0, 12.0), ["F.Cu"], {"PWR", "OUT"}, 0.1, False)

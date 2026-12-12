@@ -3142,7 +3142,7 @@ def test_every_info_button_opens_the_help(app, frame, monkeypatch):
         found = list(infos(dlg))
         for b in found:
             b.ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON, b.GetId()))
-    assert len(found) == 2 and opened == ["screening", "allcores"] and not told
+    assert len(found) == 3 and opened == ["screening", "terminalsheet", "allcores"] and not told
     assert set(opened) <= set(TOPICS)
     ui = Path(widgets.__file__).parent
     makers = [f.name for f in ui.glob("*.py") if re.search(r"GetBitmap\(\s*wx\.ART_INFORMATION", f.read_text("utf-8"))]
@@ -3170,21 +3170,25 @@ def test_plane_screening_is_a_preference_with_an_info_button_that_opens_the_help
     assert opened == [("screening", "")]
 
 
-def test_the_generic_terminal_sheet_is_a_tick_and_a_value_in_preferences(app, frame, monkeypatch):
-    """Preferences > Simulation > "Terminal sheet": unticked by default (the settings file's value stands, no
-    override); ticked it turns analysis.generic_terminal_sheet on for this computer, with the value typed (0.5 mOhm
-    by default); an unreadable value keeps the file's / built-in one."""
+def test_the_generic_terminal_sheet_is_a_choice_and_a_value_in_preferences(app, frame, monkeypatch):
+    """Preferences > Simulation > "Generic terminal R": a choice, "From the settings file" by default (its value stands,
+    no override; on when the file does not say); "on" / "off" set analysis.generic_terminal_sheet for this
+    computer, "on" with the value typed (0.5 mOhm by default); an unreadable value keeps the file's / built-in
+    one; an old ticked ui.json value reads as "on"."""
     from groundtruth.ui.prefs_dialog import PreferencesDialog, defaults, overrides
     assert overrides(defaults({})) == {}
     with PreferencesDialog(frame, defaults({})) as dlg:
-        assert not dlg.generic_terminal.GetValue() and dlg.generic_terminal_ohms.GetValue() == ""
-        dlg.generic_terminal.SetValue(True)
+        assert dlg.generic_terminal.GetStringSelection() == "From the settings file"
+        assert dlg.generic_terminal_ohms.GetValue() == ""
+        dlg.generic_terminal.SetStringSelection("on")
         dlg.generic_terminal_ohms.SetValue("0.8mOhm")
         v = dlg.values()
-    assert v["generic_terminal"] is True and v["generic_terminal_ohms"] == "0.8mOhm"
+    assert v["generic_terminal"] == "on" and v["generic_terminal_ohms"] == "0.8mOhm"
     assert overrides(defaults(v)) == {"generic_terminal_sheet": True, "generic_terminal_sheet_ohms": 0.8e-3}
     assert overrides(defaults(dict(v, generic_terminal_ohms="lots"))) == {"generic_terminal_sheet": True}
-    assert overrides(defaults(dict(v, generic_terminal=False))) == {}
+    assert overrides(defaults(dict(v, generic_terminal="From the settings file"))) ==         {"generic_terminal_sheet_ohms": 0.8e-3}
+    assert overrides(defaults(dict(v, generic_terminal="off"))) == {"generic_terminal_sheet": False}
+    assert overrides(defaults(dict(v, generic_terminal=True)))["generic_terminal_sheet"] is True     # an old tick
     assert overrides(defaults(dict(v, generic_terminal_ohms=""))) == {"generic_terminal_sheet": True}   # the file's
     assert overrides(defaults(dict(v, generic_terminal_ohms="0"))) == {"generic_terminal_sheet": True,
                                                                         "generic_terminal_sheet_ohms": 0.0}
@@ -3196,7 +3200,7 @@ def test_the_generic_terminal_sheet_is_a_tick_and_a_value_in_preferences(app, fr
     import groundtruth.ui.prefs_dialog as pd
     monkeypatch.setattr(pd, "message_box", lambda *a, **k: shown.append(a[0]))
     with PreferencesDialog(frame, defaults({})) as dlg:
-        dlg.generic_terminal.SetValue(True)
+        dlg.generic_terminal.SetStringSelection("on")
         dlg.generic_terminal_ohms.SetValue("abc")
         evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
         dlg._on_ok(evt)
@@ -3218,7 +3222,7 @@ def test_generic_ohms_problem_and_the_red_mark_cleared_by_editing(app, frame, mo
     assert "far more" in pd.generic_ohms_problem("0.5")
     monkeypatch.setattr(pd, "message_box", lambda *a, **k: None)
     with pd.PreferencesDialog(frame, pd.defaults({})) as dlg:
-        dlg.generic_terminal.SetValue(True)
+        dlg.generic_terminal.SetStringSelection("on")
         dlg.generic_terminal_ohms.SetValue("0.5")
         evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
         dlg._on_ok(evt)

@@ -779,7 +779,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--generic-terminal-sheet", choices=("on", "off"),
                         help="every lumped part without its own Terminal Sheet Resistance / Terminal Metal gets a "
                              "generic terminal sheet (a typical SMD end cap and solder; a part's own value always "
-                             "wins; the run says so) (default: analysis.generic_terminal_sheet in the settings, off)")
+                             "wins; the run says so) (default: analysis.generic_terminal_sheet in the settings, on)")
         sp.add_argument("--generic-terminal-sheet-ohms", metavar="VALUE",
                         help="the generic terminal sheet's resistance per square, e.g. 0.5mOhm (default: "
                              "analysis.generic_terminal_sheet_ohms in the settings, 0.5 mOhm)")

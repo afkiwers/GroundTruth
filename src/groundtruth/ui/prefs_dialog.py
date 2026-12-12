@@ -24,6 +24,10 @@ SPARSE = (FROM_FILE, "auto", "superlu", "pardiso", "accelerate")     # solver/sp
 # a plane between two others as two face sheets (analysis.plane_screening, peec.PlaneStack._faces [A92]): right at high
 # frequency, about 1.1x the board-wide solve time on a multi-layer board [A94]; on unless the settings file or this say off
 PLANE_SCREENING = (FROM_FILE, "off", "on")
+# the generic terminal sheet (analysis.generic_terminal_sheet [A141]): on or off for this computer, or the settings
+# file's (on unless it says off). A tick until 2026-12-12 could only switch it on (the user: "i couldn't find a setting
+# to turn that on or off, make sure there is one")
+GENERIC_TERMINAL = (FROM_FILE, "off", "on")
 GENERIC_OHMS_HINT = "0.5mOhm"      # what the empty value field hints: the built-in generic terminal sheet (settings.GENERIC_TERMINAL_SHEET_OHMS)
 
 
@@ -140,10 +144,11 @@ def overrides(prefs: dict) -> dict:
         out["sparse"] = p["sparse"]
     if p["plane_screening"] != FROM_FILE:
         out["plane_screening"] = p["plane_screening"] == "on"
-    if p["generic_terminal"]:
-        # the generic terminal sheet on for this computer; its value only when the text reads (else the file's / the
-        # built-in 0.5 mOhm stays)
-        out["generic_terminal_sheet"] = True
+    if p["generic_terminal"] != FROM_FILE:
+        out["generic_terminal_sheet"] = p["generic_terminal"] == "on"
+    if p["generic_terminal"] != "off":
+        # the generic terminal sheet's value for this computer, only when the text reads (else the file's / the
+        # built-in 0.5 mOhm stays); nothing to set while it is off
         problems: list[str] = []
         ohms = _sheet_ohms(p["generic_terminal_ohms"], "generic terminal sheet", problems)
         if not problems and p["generic_terminal_ohms"].strip():        # empty: the file's value stands
@@ -263,6 +268,14 @@ def thermal_overrides(p: dict) -> dict:
     return out
 
 
+def generic_choice(v) -> str:
+    """The Terminal sheet choice from a ui.json value: one of GENERIC_TERMINAL, or a tick of the older dialog (true:
+    "on"; false, the old default, meant "the settings file's", so FROM_FILE)."""
+    if v in GENERIC_TERMINAL:
+        return v
+    return "on" if v is True else FROM_FILE
+
+
 def defaults(prefs: dict) -> dict:
     """The preferences with their defaults filled in."""
     from ..analysis.simulate import RESOLUTIONS
@@ -273,7 +286,7 @@ def defaults(prefs: dict) -> dict:
             "sparse": prefs.get("sparse") if prefs.get("sparse") in SPARSE else FROM_FILE,
             "plane_screening": prefs.get("plane_screening") if prefs.get("plane_screening") in PLANE_SCREENING
             else FROM_FILE,
-            "generic_terminal": bool(prefs.get("generic_terminal", False)),
+            "generic_terminal": generic_choice(prefs.get("generic_terminal")),
             "generic_terminal_ohms": str(prefs.get("generic_terminal_ohms") or ""),
             "all_cores": bool(prefs.get("all_cores", False)),
             "thermal_quality": prefs.get("thermal_quality") if prefs.get("thermal_quality") in QUALITY else FROM_FILE,
@@ -431,11 +444,13 @@ class PreferencesDialog(wx.Dialog):
             "board-wide solve on a multi-layer board takes about 1.1 times as long. Off: the one sheet per layer "
             "(a little faster). From the settings file: its analysis.plane_screening (on when not set); the command line's "
             "--plane-screening replaces it too. Press (i) for the help.")
-        # the generic terminal sheet: a tick and its value (analysis.generic_terminal_sheet [A141])
+        # the generic terminal sheet: on / off / the file's, and its value (analysis.generic_terminal_sheet [A141])
         gen_holder = wx.Panel(self)
         gs = wx.BoxSizer(wx.HORIZONTAL)
-        self.generic_terminal = wx.CheckBox(gen_holder, label="Generic terminal sheet for parts without their own")
-        self.generic_terminal.SetValue(p["generic_terminal"])
+        self.generic_terminal = wx.Choice(gen_holder, choices=list(GENERIC_TERMINAL))
+        self.generic_terminal.SetStringSelection(p["generic_terminal"])
+        # the value means nothing while the sheet is off: greyed then
+        self.generic_terminal.Bind(wx.EVT_CHOICE, lambda e: (e.Skip(), self._generic_value_enabled()))
         self.generic_terminal_ohms = wx.TextCtrl(gen_holder, value=p["generic_terminal_ohms"],
                                                  size=self.FromDIP(wx.Size(100, -1)))
         self.generic_terminal_ohms.SetHint(GENERIC_OHMS_HINT)
@@ -443,15 +458,24 @@ class PreferencesDialog(wx.Dialog):
         self.generic_terminal_ohms.Bind(wx.EVT_TEXT, self._clear_generic_mark)
         gs.Add(self.generic_terminal, 0, wx.ALIGN_CENTER_VERTICAL)
         gs.Add(self.generic_terminal_ohms, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(6))
+        self._generic_value_enabled()
         gs.Add(wx.StaticText(gen_holder, label="Ω/□"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(4))
+        # its (i): what is assumed and what Off does, in the help (like Plane screening's)
+        self.generic_terminal_info = info_button(gen_holder, "The generic Terminal Sheet Resistance: what is assumed "
+                                                 "for parts without their own", "terminalsheet")
+        gs.Add(self.generic_terminal_info, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, self.FromDIP(6))
         gen_holder.SetSizer(gs)
-        row(sim, "Terminal sheet", gen_holder,
-            "ticked: every lumped part without its own Terminal Sheet Resistance / Terminal Metal field gets this "
-            "sheet resistance (empty: the settings file's value, else 0.5 mOhm per square, a typical SMD part's terminal and solder; 0 means perfect terminals, nothing generic), so its pads' "
-            "copper carries current instead of reading black under a perfect plate. A part's own field, 0 included, "
-            "always wins, and the results and the report say that generic values were used. Unticked: the settings "
-            "file's analysis.generic_terminal_sheet (off when not set); the command line's --generic-terminal-sheet "
-            "replaces it too.")
+        # named as the part field is (the user looked for "Terminal Sheet Resistance" and did not find "Terminal sheet")
+        row(sim, "Generic terminal R", gen_holder,
+            "the generic terminal sheet for parts without their own Terminal Sheet Resistance / Terminal Metal field. "
+            "On: each such part's terminals get this sheet resistance (empty: the settings file's value, else "
+            "0.5 mOhm per square, an ESTIMATE of a typical SMD part's end cap with its solder; 0 means perfect "
+            "terminals, nothing generic), so its pads' copper shares the current with the terminal as on a real "
+            "board. Off: such a terminal is a perfect plate, which takes the current within about 0.1 mm of the "
+            "pad's edge and leaves the pad's copper dark (not physical; shows which parts lack a value). A part's "
+            "own field, 0 included, always wins, and the results and the report say which parts got the generic "
+            "value. From the settings file: its analysis.generic_terminal_sheet (on when not set); the command "
+            "line's --generic-terminal-sheet replaces it too.")
         # "Use all cores": opt-in, with an info button on what it costs (the user: "make it an opt-in 'use all
         # cores' setting. and add an info icon to explain its potential issues")
         holder = wx.Panel(self)
@@ -734,10 +758,10 @@ class PreferencesDialog(wx.Dialog):
         theme.style_tree(self)
 
     def _on_ok(self, evt):
-        """OK: refused with a message while the generic terminal sheet is ticked and its value can't be read (a
+        """OK: refused with a message while the generic terminal sheet is not off and its value can't be read (a
         negative number, text); the field turns red until it is fixed."""
         text = self.generic_terminal_ohms.GetValue()
-        problem = generic_ohms_problem(text) if self.generic_terminal.GetValue() else None
+        problem = generic_ohms_problem(text) if self.generic_terminal.GetStringSelection() != "off" else None
         self.generic_terminal_ohms.SetBackgroundColour(wx.Colour(255, 190, 190) if problem else wx.NullColour)
         self.generic_terminal_ohms.Refresh()
         if problem:
@@ -745,6 +769,10 @@ class PreferencesDialog(wx.Dialog):
             self.generic_terminal_ohms.SetFocus()
             return
         evt.Skip()
+
+    def _generic_value_enabled(self):
+        """The generic terminal sheet's value field: usable unless the choice is "off"."""
+        self.generic_terminal_ohms.Enable(self.generic_terminal.GetStringSelection() != "off")
 
     def _clear_generic_mark(self, evt):
         """The generic terminal sheet's value edited: drop the red mark an earlier OK gave it."""
@@ -833,7 +861,7 @@ class PreferencesDialog(wx.Dialog):
                 "gpu": self.gpu.GetStringSelection(),
                 "sparse": self.sparse.GetStringSelection(),
                 "plane_screening": self.plane_screening.GetStringSelection(),
-                "generic_terminal": self.generic_terminal.GetValue(),
+                "generic_terminal": self.generic_terminal.GetStringSelection(),
                 "generic_terminal_ohms": self.generic_terminal_ohms.GetValue().strip(),
                 "all_cores": self.all_cores.GetValue(),
                 "thermal_quality": self.thermal_quality.GetStringSelection(),

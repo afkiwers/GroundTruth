@@ -181,6 +181,23 @@ def _resample(grid_to, grid_from, values: np.ndarray) -> np.ndarray:
     return np.where(inside & grid_from.node[ii, jj] & grid_to.node, values[ii, jj], 0.0)
 
 
+
+def _entry_resistance(st) -> dict:
+    """{part: Ω}: the even entries of each part's terminal sheets in model `st` (simulate.part_lid: per side N equal
+    `bond` branches of N·r_e from the part's hub, a LidNode, to its terminal nodes, LidNodes too), r_e per side summed
+    over the part's sides: the share of the part's own resistance its branch does not hold."""
+    from ..solver.peec import LidNode
+    sides: dict = {}
+    for br in st.plane.branches:
+        if br.kind == "bond" and isinstance(br.a, LidNode) and isinstance(br.b, LidNode):
+            n_z = sides.setdefault((br.name, br.a), [0, 0.0])
+            n_z[0] += 1
+            n_z[1] = complex(br.z(DC_F)).real
+    out: dict = {}
+    for (name, _), (n, z) in sides.items():
+        out[name] = out.get(name, 0.0) + z / max(n, 1)        # N branches of N·r_e in parallel: r_e
+    return out
+
 class RmsBasis:
     """A bridge's unit fields, kept so that any drive waveform can weight them: the operating point and every point
     of the sweep (no new solves). legs: the solved leg setups; column(setup): a leg's column in the waveform."""
@@ -287,10 +304,14 @@ class RmsBasis:
                 via_sq[seg["name"]] = old + ms, where
                 for key, mj, js in joints:
                     seg_sq[key] = (seg_sq.get(key, (0.0,))[0] + mj, js)
+        # a part's even entries into its terminal sheets (simulate.part_lid: r_e = ENTRY_SHARE of its R per side,
+        # taken off its branch) are its own resistance too: added back, or a 2 mΩ shunt with a terminal sheet (the
+        # generic one, on by default since 2026-12-12 [A141]) read 1.96 mΩ and its loss 2 % low [A70]
+        entry_r = _entry_resistance(self.slow[0]) if self.slow is not None else {}
         for name, (rms, g_sum, fast_sq) in part_rms.items():
             if rms ** 2 + fast_sq > 1e-6:
                 out["parts"].append({"name": name, "rms_a": math.sqrt(rms ** 2 + max(fast_sq, 0.0)),
-                                     "r_ohm": 1.0 / g_sum})
+                                     "r_ohm": 1.0 / g_sum + entry_r.get(name, 0.0)})
         rho = COPPER.resistivity_20c * 1e3                                 # Ω·mm
         best, best_s = (0.0, "", (0.0, 0.0)), (0.0, "", (0.0, 0.0))
         copper_w = 0.0
