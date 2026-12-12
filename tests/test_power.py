@@ -144,7 +144,8 @@ def test_series_parts_on_the_input_path_are_in_the_model(tmp_path):
     gen = hot_loop_board(20.0, caps=(("C1", "1u", "end", 0.0),), connector=True, far_series=True)
     r, _, sc = run(tmp_path, gen, "far", spec=spec)
     assert [n for n in r.notes if "ceramic, nominal capacitance" not in n
-            and not n.startswith("input current")] == []      # the model closed
+            and not n.startswith("input current")
+            and not n.startswith("generic Terminal Sheet")] == []      # the model closed (the generic-sheet note is on by default)
     tf = {t["f"]: t["ratio"] for t in r.input_transfer}
     f = min(tf, key=lambda x: abs(math.log(x / 150e3)))
     assert tf[f] == pytest.approx(_analytic_transfer(sc, f), rel=0.03)

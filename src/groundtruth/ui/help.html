@@ -2005,16 +2005,21 @@ they are stored in <code>%LOCALAPPDATA%\GroundTruth\ui.json</code>. Hover over a
   <b>(i)</b> button beside it for <a href="#screening">what it does, what it costs and when to turn it off</a>.
   <i>From the settings file</i>: its <code>analysis.plane_screening</code> (on when not set); the command line has
   <code>--plane-screening on|off</code>.</td></tr>
-<tr><td valign="top"><b>Terminal sheet</b></td><td>"Generic terminal sheet for parts without their own", a tick and a
-  value (empty: the settings file's value, else 0.5 mΩ per square; 0 means perfect terminals, nothing generic;
-  a value that can't be read refuses OK; 0.5 mΩ is a typical SMD part's tinned end cap and solder). Ticked: every lumped part
+<tr><td valign="top"><b>Generic terminal R</b></td><td>The generic Terminal Sheet
+  Resistance for parts without their own value:
+  <i>On</i>, <i>Off</i> or <i>From the settings file</i> (the default), and a value (empty: the settings file's value,
+  else 0.5 mΩ per square; 0 means perfect terminals, nothing generic; a value that can't be read refuses OK).
+  <b>What is assumed:</b> 0.5 mΩ per square is an SMD part's end cap of about 35 µm copper-equivalent metal with its
+  solder, an estimate by category, not a measured value. On: every lumped part
   without its own <b>Terminal Sheet Resistance</b> / <b>Terminal Metal</b> field gets that sheet, so the copper under
-  its pads carries current instead of reading black under a perfect plate; a part's own field always wins (a field of
+  its pads shares the current with the terminal across the whole pad, as on a real board. Off: such a terminal is a
+  perfect plate, which takes the current within about 0.1 mm of the pad's edge and leaves the pad's copper dark
+  (not physical: a real terminal has resistance; it only shows which parts lack a value); a part's own field always wins (a field of
   <code>0</code> is a perfect plate it was given, and stays one; a field that is written but can't be read keeps the
   perfect plate too, and a note names the part). The value is an estimate by category: when any part
   got it, the run says so (a note in the Results tab's summary line and in the report, naming the parts and how many
-  carry their own value). Unticked (the default): the settings file's <code>analysis.generic_terminal_sheet</code> and
-  <code>analysis.generic_terminal_sheet_ohms</code> (off when not set); the command line has
+  carry their own value). <i>From the settings file</i>: its <code>analysis.generic_terminal_sheet</code> and
+  <code>analysis.generic_terminal_sheet_ohms</code> (on, 0.5 mΩ per square, when not set); the command line has
   <code>--generic-terminal-sheet on|off</code> and <code>--generic-terminal-sheet-ohms 0.5mOhm</code>.</td></tr>
 <tr><td valign="top"><b>All cores</b> (opt-in)</td><td>"Use every core": Solver threads <i>auto</i> uses every
   physical core (not at most 4), and after the first frequencies the refinement solves up to 4 frequencies per net or
@@ -2205,8 +2210,9 @@ an example in <a href="#siglabels">Labelling a signal path</a>.</p>
   <li><b>When it counts:</b> only where the part's terminal metal is a resistive sheet (its <b>Terminal Sheet
     Resistance</b> or <b>Terminal Metal</b> field, one value for all of the part's terminals): the current enters and
     leaves the sheet inside the rectangle, and spreads in the sheet and the copper under it to the rest of the pad,
-    so it crowds more under a die smaller than its tab. Without that field the terminal is a perfect plate, and where
-    the current enters it makes no difference.</li>
+    so it crowds more under a die smaller than its tab. Without that field the terminal is the generic sheet (a
+    lead frame's 0.1 mΩ per square on a tab, see <a href="#terminalsheet">Generic terminal sheet</a>); with the
+    generic sheet off it is a perfect plate, and where the current enters it makes no difference.</li>
   </ul></td></tr>
 <tr><td colspan="2"><b>A power stage's switch</b> (a FET, a catch diode, an integrated stage):</td></tr>
 <tr><td><code>entry:tab</code></td><td>how the stage's current enters the copper at its pads: <code>tab</code>, each
@@ -2512,6 +2518,32 @@ alone.</li>
 </ul>
 <p>Source and assumptions: <a href="#ref-Dowell-1966">Dowell 1966</a>, <a href="#ref-Ferreira-1994">Ferreira
 1994</a> (the slab's two-port); REFERENCES A92 (the split and its impedance) and A93 (which layers split).</p>
+
+<hr><a name="terminalsheet"></a><h3>Generic terminal sheet: parts without a Terminal Sheet Resistance</h3>
+<p>Where a part sits on its pads, its terminal metal (a capacitor's or resistor's end cap, an inductor's clip, a
+FET's tab) is soldered over the pad's copper. The current crossing the pad shares itself between the copper and
+that metal, by their sheet resistances, and the part takes its own current from its terminal. How much the metal
+carries is the part's <b>Terminal Sheet Resistance</b> field (or <b>Terminal Metal</b>, see
+<a href="#fields">Part fields</a>).</p>
+<p><b>What is assumed when a part gives none:</b> <b>0.5 mΩ per square</b>, an SMD end cap of about 35 µm of
+copper-equivalent metal with its solder in parallel: about the board's own 35 µm copper (0.49 mΩ per square), so the
+copper under the pad and the terminal carry about half each. It is an estimate by category, not a measured value: a power inductor's clip can be lower, a small chip
+resistor's end cap higher. A power package's tab (a switch's or a FET's drain, a diode's cathode, an IC's exposed pad
+in a power stage) is a lead frame, about 0.2 mm of copper alloy: it gets <b>0.1 mΩ per square</b> instead, also an
+estimate. A part with only one side on a model's copper (a damping resistor beside the input path) gets its
+terminal over that side's pads too: the current crossing the pad shares itself with it.
+Every run that used it says so in its notes (the Results tab's summary line, the report), naming the parts that got
+it and how many carry a value of their own; give those parts the field to replace it. A part's own field always
+wins, <code>0</code> included (a perfect terminal it was given).</p>
+<p><b>Off</b> (Preferences, <b>Generic terminal R</b>, or <code>analysis.generic_terminal_sheet: false</code>): a
+part without a value is a perfect conductor over its pads. That is not physical: a perfect plate takes all the
+current within the transfer length, about 0.1 mm of the pad's edge, so the pad reads <b>dark with a bright rim</b>
+and its copper carries next to nothing. On a real board the copper under the pad carries its share across the
+pad. Off is only useful to see which parts lack a value. The path's resistance changes little either way (tenths of a
+milliohm on a typical input path: the perfect plate is a slightly better conductor than a real terminal).</p>
+<p>A part's current enters its terminal evenly over it (where its winding or element joins it is not known). A DC
+path that ends at a part (the switch node's path ends at the inductor) stops at that terminal: the part's own
+resistance, its share in the terminal included, is the part's, not the path's.</p>
 
 <hr><a name="allcores"></a><h3>Use all cores</h3>
 <p><b>What it does.</b> Preferences › Simulation › <b>All cores</b> ("Use every core (faster on big machines)") is off
@@ -2841,10 +2873,11 @@ smaller but dense, which a regular grid lets it apply with FFTs.</p>
   <li>a part is its model's Z(f) plus 0.3 nH mounting inductance between its two sides' metal (a terminal, a FET's
     drain or source), each soldered over the whole of its pads (75 µm of solder, a few tenths of a mΩ on a large
     pad): the current hands over to the part where the copper brings it to the pad, mostly at the edge it arrives
-    at, falling off across the pad, not at a few points of it. That metal is taken as a perfect conductor unless the
-    part says otherwise, so a part whose terminal isn't given shows its pad <b>dark with a sharp bright rim</b>: the
-    cue to give it (or tick Preferences' <b>Generic terminal sheet</b> to give every part without a value of its own a
-    typical 0.5 mΩ per square; the results then say that generic values were used). An inductor's clip or a capacitor's or resistor's end cap is thin, about as resistive as the board
+    at, falling off across the pad, not at a few points of it. A part whose terminal isn't given gets the generic
+    terminal sheet, 0.5 mΩ per square (an SMD end cap of about 35 µm copper-equivalent metal with its solder, an
+    estimate), and the results say which parts got it; with Preferences' <b>Generic terminal R</b> <i>Off</i> (or
+    <code>analysis.generic_terminal_sheet: false</code>) such a terminal is a perfect conductor instead, and its pad
+    reads <b>dark with a sharp bright rim</b>: the cue to give it. An inductor's clip or a capacitor's or resistor's end cap is thin, about as resistive as the board
     copper under it (0.17-0.77 mΩ per square), and then shares the pad's current with the copper across the whole pad.
     Give it as a part field (an HTTP lib parameter, or typed into the symbol): <b>Terminal Sheet Resistance</b> in Ω
     per square (<code>0.77mΩ</code>, or a bare number in Ω), or <b>Terminal Metal</b> as thickness and material
@@ -2858,7 +2891,8 @@ smaller but dense, which a regular grid lets it apply with FFTs.</p>
     spread evenly over each pin's copper, which its die does (the pin value <code>entry</code> overrides). Both
     tabs read the Terminal Sheet Resistance too: a FET's drain tab is then that sheet under its die, and a switch's tab
     (a diode's cathode, an IC's exposed pad in a stage) takes the stage's current in evenly over the sheet; without
-    it they are perfect plates, dark with a sharp rim like any other part. The part's element covers its whole
+    it they get the generic sheet, a lead frame's 0.1 mΩ per square (an estimate; the run's note names them), and
+    with the generic sheet off they are perfect plates, dark with a sharp rim like any other part. The part's element covers its whole
     terminal unless the pin value <code>metal</code> (a GT field's <code>D=4x3.5</code>, see
     <a href="#labels">Detection labels</a>) gives it a smaller rectangle: a FET's die then stands only on that part
     of its tab's sheet, and a terminal's current enters its sheet only there.</li>

@@ -154,6 +154,11 @@ class ConverterResult(RouteResult):
     dc_maps: dict = field(default_factory=dict)         # path name -> {layer: A/mm² map} (not in the summary)
     dc_grids: dict = field(default_factory=dict)        # path name -> {layer: Grid} of the model it was solved on
     dc_vectors: dict = field(default_factory=dict)      # path name -> {layer: (Jx, Jy) A/mm²} (not in the summary)
+    # the hot loop's RMS path (dc_hot), for its own view only: (copper vectors, terminal vectors) of its unit pattern
+    # times its RMS current, A/mm². Kept apart from dc_vectors / dc_terminal, which combine_dc and Thermal add up as
+    # mean currents (the hot loop has none: its heat is dc_ripple_sq's); its view's arrows show the switching
+    # current's direction while the high side conducts, and "Terminal current" adds its terminals' share
+    dc_hot_shown: dict = field(default_factory=dict)
     dc_terminal: dict = field(default_factory=dict)     # path name -> its terminals' current (simulate.terminal_vectors,
                                                         # A/mm² as dc_vectors; shown only, results/terminals.py)
     # the switch node's time variance (dc_runs): it carries the current from the high side for D and from the low
@@ -194,6 +199,7 @@ class ConverterResult(RouteResult):
         d.pop("dc_grids", None)
         d.pop("dc_vectors", None)
         d.pop("dc_terminal", None)
+        d.pop("dc_hot_shown", None)
         d.pop("dc_branch", None)
         d.pop("dc_ripple_sq", None)
         d.pop("dc_ripple_branch", None)
@@ -1941,14 +1947,20 @@ def dc_summary(st: StackBuild, sol: Solution, current: float, name: str, plating
     flow: dict[str, complex] = {}           # a part's parallel branches (simulate.part_pairs): their currents add
     flow_d: dict[str, complex] = {}
     entries: dict[str, float] = {}          # the parts' even entries into their terminals (part_lid): R share, mΩ
+    # each side's entry branches (part_lid: N equal branches of N·r_e from the part's hub): their summed currents,
+    # one branch's resistance, their count and their loss, to split the loss below
+    entry_sides: dict[tuple, list] = {}
     joints: dict[str, float] = {}           # the parts' solder joints (simulate.part_lid's bonds [A65]): R share, Ω
     for b, cur, cd in zip(st.plane.branches, sol.I_branch, i_d):
         if b.kind == "bond" and isinstance(b.a, LidNode) and isinstance(b.b, LidNode):
             # a part's even entry into its terminal (simulate.part_lid: a share, ENTRY_SHARE, of the part's own DC
             # resistance, taken off its branch): the part's own resistance, so booked to the part and not to its
             # solder joints (its branch alone read ~25 mΩ low and its "joints" 24 mΩ for an inductor's 1.2 Ω) [A70]
-            entries[b.name] = entries.get(b.name, 0.0) + ((float(abs(cur)) ** 2 + (k_r * float(abs(cd))) ** 2)
-                                                           * gain * complex(b.z(DC_F)).real * 1e3)
+            side = entry_sides.setdefault((b.name, b.a), [0j, 0j, complex(b.z(DC_F)).real, 0, 0.0])
+            side[0] += complex(cur)
+            side[1] += complex(cd)
+            side[3] += 1
+            side[4] += (float(abs(cur)) ** 2 + (k_r * float(abs(cd))) ** 2) * gain * side[2]
             continue
         if b.kind in ("bond", "sheet"):     # its solder joints and its terminal's own metal (simulate.part_lid)
             # not the copper's: a part's terminal bridges its own pad, so current crosses its joints even where the
@@ -1963,20 +1975,36 @@ def dc_summary(st: StackBuild, sol: Solution, current: float, name: str, plating
         p = parts.setdefault(b.name, {"name": b.name, "current_a": 0.0, "r_mohm": 0.0})
         p["current_a"] = float(math.hypot(abs(flow[b.name]), k_r * abs(flow_d[b.name]))) * e
         p["r_mohm"] += (float(abs(cur)) ** 2 + (k_r * float(abs(cd))) ** 2) * gain * complex(b.z(DC_F)).real * 1e3
+    # Each side's entry: the part's own share is r_e·I² of the current it carries (the N branches in parallel, r_e
+    # all together: what was taken off the part's branch), so the part keeps its value; what the branches lose beyond
+    # that comes of their currents being uneven, the current crowding into the terminal where the copper brings it.
+    # That is the terminal's spreading, booked with its joints and sheet. With r_e large against the terminal sheet
+    # (an inductor's 1 % of 1.2 Ω: 12 mΩ) the excess is nil; with r_e small (a 100 µΩ shunt's 1 µΩ against the generic
+    # 0.5 mΩ/□ sheet) it was booked to the part, which read 4.8 % high [A70] [A141].
+    for (ref, _), (sc, sd, z_one, n, loss) in entry_sides.items():
+        own = min((abs(sc) ** 2 + (k_r * abs(sd)) ** 2) * gain * z_one / max(n, 1), loss)
+        entries[ref] = entries.get(ref, 0.0) + own * 1e3
+        if loss > own:
+            joints[ref] = joints.get(ref, 0.0) + (loss - own)
     # the parts the path's current goes through (a part it only ends at carries next to none in its own branch)
     parts = {n: p for n, p in parts.items() if math.hypot(abs(flow[n]), k_r * abs(flow_d[n])) >= 0.01}
+    beyond = 0.0                            # Ω: the entries of parts the path ends in (not the path's)
     for n, v in entries.items():            # the entry is part of the part's own resistance
         if n in parts:
             parts[n]["r_mohm"] += v
         else:
-            # a part the path only ends at or touches (its hub the path's end: the inductor after a switch node, a
-            # capacitor's own terminal): not listed as a part here, so its entry stays with its terminal's joints
-            # as before, never with the copper (it is the part's metal, and Thermal heats it at the part)
-            joints[n] = joints.get(n, 0.0) + v * 1e-3
+            # a part the path only ends at (its hub the path's end: the inductor after a switch node): the entry is a
+            # share of that part's own resistance, beyond the path's end, so it is taken off the path. Until
+            # 2026-12-12 it stayed in the path as its "joints": a switch node path read 13.78 mΩ, 12.1 of it 1 % of
+            # the inductor's 1.21 Ω, and Thermal heated it beside the inductor's whole DCR (the verifier). The
+            # entries' unevenness (the terminal's spreading, above) stays with the joints: that is in the path.
+            beyond += v * 1e-3
     r_parts = sum(p["r_mohm"] for p in parts.values()) * 1e-3
     r_joints = sum(joints.values())
+    if beyond > 0:
+        r -= beyond                         # loss = r·I²: without the part's own entry beyond the path's end
     out = {"name": name, "current_a": current, "r_mohm": r * 1e3,
-           "drop_mv": (r_mean + r_rip) * current * 1e3,
+           "drop_mv": (r_mean + r_rip - beyond / gain) * current * 1e3,
            "loss_w": r * current * current, "r_copper_mohm": (r - r_parts - r_joints) * 1e3,
            "r_joints_mohm": r_joints * 1e3,
            "joints": [{"name": n, "r_mohm": v * 1e3} for n, v in sorted(joints.items(), key=lambda kv: -kv[1])
@@ -2203,6 +2231,11 @@ def _rescale_path(res, path: dict, k: float):
         res.dc_vectors[name] = {l: tuple(c * k for c in v) for l, v in res.dc_vectors[name].items()}
     if name in res.dc_terminal:
         res.dc_terminal[name] = {l: (i, j, x * k, y * k) for l, (i, j, x, y) in res.dc_terminal[name].items()}
+    hot = (getattr(res, "dc_hot_shown", None) or {}).get(name)
+    if hot is not None:                 # the hot loop's view: its arrows and terminals with it (a new dict: a copy's)
+        res.dc_hot_shown = dict(res.dc_hot_shown)
+        res.dc_hot_shown[name] = ({l: tuple(c * k for c in v) for l, v in hot[0].items()},
+                                  {l: (i, j, x * k, y * k) for l, (i, j, x, y) in hot[1].items()})
     if name in getattr(res, "dc_branch", {}):
         st, cur = res.dc_branch[name]
         res.dc_branch[name] = (st, cur * k)
@@ -2760,6 +2793,10 @@ def dc_analysis(model: BoardModel, setup: "ConverterSetup") -> tuple[list[dict],
             setup.res.dc_ripple_sq[name] = {layer: (mm.astype(np.float64) ** 2).astype(np.float32)
                                             for layer, mm in m.items()}
             setup.res.dc_ripple_branch[name] = (st, np.asarray(sol.I_branch).real * i_rms)
+            # its view's arrows and terminals' current (the pads' metal beside the copper: the user, 2026-12-12)
+            setup.res.dc_hot_shown[name] = (dc_vector_maps(st, sol, i_rms),
+                                            terminal_vectors(st, sol, i_rms, density=True)
+                                            if isinstance(st, StackBuild) else {})
             db = dc_board_of(st) if isinstance(st, StackBuild) else None
             if db is not None:
                 setup.res.dc_ripple_via[name] = (db, db.via_currents(np.asarray(sol.I_branch).real * i_rms))
@@ -2869,6 +2906,9 @@ def dc_view(c: "ConverterResult", name: str) -> "ConverterResult":
     v.sheet_current = maps
     v.sheet_vectors = c.dc_vectors.get(name, {})
     v.terminal_vectors = getattr(c, "dc_terminal", {}).get(name, {})
+    hot = (getattr(c, "dc_hot_shown", None) or {}).get(name)
+    if hot is not None:                 # the hot loop's RMS path: its own pattern's arrows and terminals
+        v.sheet_vectors, v.terminal_vectors = hot
     v.layer_grids = c.dc_grids.get(name, c.layer_grids)
     v.grid = next(iter(v.layer_grids.values()), c.grid)
     tot = sum(float(m.sum()) for m in maps.values()) or 1.0

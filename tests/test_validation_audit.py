@@ -1477,9 +1477,12 @@ def test_CV28_the_switch_node_s_loss_and_densities_are_its_two_states_rms(tmp_pa
     i2 = i * i + di * di / 12.0                             # the current's mean square
     assert sw["rms"] and sw["loss_w"] == pytest.approx((D * r_h + (1 - D) * r_l) * i2, rel=2e-3)
     rms = r.dc_maps[sw["name"]]
+    # the absolute tolerance from the densest layer's peak: a layer the node's current all but misses (In1, ~1e-6 of
+    # F.Cu's 127 A/mm²) holds only the solver's round-off, ~1e-9 of the peak, which a tolerance from its own peak failed
+    peak = max(float(np.max(np.sqrt(D * m_h[l] ** 2 + (1 - D) * m_l[l] ** 2))) for l in m_h) * math.sqrt(i2)
     for layer in m_h:
         ref = np.sqrt(D * m_h[layer] ** 2 + (1 - D) * m_l[layer] ** 2) * math.sqrt(i2)
-        assert np.allclose(rms[layer], ref, rtol=2e-3, atol=1e-3 * float(ref.max() or 1.0)), layer
+        assert np.allclose(rms[layer], ref, rtol=2e-3, atol=1e-6 * peak), layer
     # the heat over the node's copper: the mean flow's ρ·J² plus the variance = Σ ρ·J_rms², i.e. the path's loss
     # (the stage's other paths add theirs on top)
     assert r.dc_ripple_sq[sw["name"]]

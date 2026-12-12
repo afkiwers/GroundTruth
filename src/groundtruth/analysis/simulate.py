@@ -567,7 +567,10 @@ class BoardModel:
             bond = pin_params(fp.reference).bond         # the part's own solder thickness (pins.py), else built in
             sides = [[p for p in fpads if p.net == pa.net], [p for p in fpads if p.net == pb.net]]
             # each side's terminal: a perfect plate, or a resistive sheet (its Terminal Sheet Resistance field [A70])
-            sheet, generic = terminal_sheet_for(fp, config.analysis)
+            # a vertical FET's drain tab (die_side [A68]) is a lead frame, not an end cap: its generic sheet the
+            # lead frame's (terminal_sheet_for's tab)
+            die = die_side(fp, model, sides, pin_params(fp.reference).entry)
+            sheet, generic = terminal_sheet_for(fp, config.analysis, tab=die is not None or power_tab(fp, fpads))
             # the even entry's resistance r_e per side: ENTRY_SHARE of the part's own DC resistance, large against the
             # terminal sheet so the current divides evenly over it and does not take the hub as a shortcut between
             # the terminal's nodes; the part's branch is that much less, so the part keeps its value (a shunt's
@@ -576,7 +579,6 @@ class BoardModel:
             z_part = part_impedance(model)
             r_dc = complex(z_part(DC_F)).real if sheet else 0.0
             entry = ENTRY_SHARE * r_dc if sheet and r_dc > 0 else sheet
-            die = die_side(fp, model, sides, pin_params(fp.reference).entry)
             # a through-hole side's pins are joined to their holes' walls on the layer the current enters there
             side_layer = "B.Cu" if fp.layer == "B.Cu" else "F.Cu"
             # where the part's element joins each side's terminal: its `metal` rectangles [A78], else all of it
@@ -602,14 +604,19 @@ class BoardModel:
                 st.branches += spread + bonds
                 st.side_lids[(fp.reference, other[0].net)] = lid
                 continue
-            if sheet and r_dc > 0 and any(smd):          # each SMD side's even entry (r_e) off the part's branch
-                z_part = (lambda f, z=z_part, r=sum(smd) * entry: z(f) - r)
             lid_a, bonds_a = part_lid(st, sides[0], fp.reference, snap, bond, sheet, entry, rect=rects[0],
                                       side=side_layer)
             lid_b, bonds_b = part_lid(st, sides[1], fp.reference, snap, bond, sheet, entry, rect=rects[1],
                                       side=side_layer)
             if lid_a is None or lid_b is None:
                 continue
+            # each side's even entry (r_e) off the part's branch, for the sides part_lid gave one (an SMD side whose
+            # pads cover two grid nodes or more: a smaller one is bonded plainly, without an entry). Taken off for
+            # every SMD side until 2026-12-12: a 2 mΩ shunt with a one-node side was 1 % short of its value
+            with_entry = sum(any(isinstance(b.a, LidNode) and isinstance(b.b, LidNode) for b in bonds)
+                             for bonds in (bonds_a, bonds_b))
+            if sheet and r_dc > 0 and with_entry:
+                z_part = (lambda f, z=z_part, r=with_entry * entry: z(f) - r)
             if part_conducts(model):
                 st.branches.append(Branch(lid_a, lid_b, z_part, fp.reference, "part"))
             # (an op-amp or a buffer keeps its pads' metal, the lids and their joints, but nothing joins the two: not
@@ -618,6 +625,7 @@ class BoardModel:
             st.side_lids[(fp.reference, pa.net)], st.side_lids[(fp.reference, pb.net)] = lid_a, lid_b
         switch_lids(st, board, config, plane_nets, pin_params, snap)
         pin_lids(st, board, pads, pin_params, snap)
+        lone_terminals(st, board, config, plane_nets, pin_params)
         # Plane-pair capacitance from the physical stackup (εr, insulation thickness, loss tangent): the dielectrics
         # between two planes in series (Stackup.epsilon_series [Pozar 2012])
         if capacitance:
@@ -800,18 +808,23 @@ ENTRY_SHARE = 0.01          # a terminal's even entry: this share of the part's 
 def terminal_of(fp, model=None, analysis=None) -> Optional[float]:
     """A lumped part's terminal metal as a sheet resistance (Ω per square) for part_lid: its `Terminal Sheet
     Resistance` field, else its `Terminal Metal` (thickness and material; components/fields.terminal_sheet), None
-    without either or with 0: a perfect plate [A70]. No value is assumed (the user, 2026-10-26: "if none is
-    specified, it should be treated as perfect conductor so the User can identify it by seeing black areas and the
-    knife's edge"): a part whose terminal is not given shows its pad dark with a sharp rim, the cue to give it.
-    Unless `analysis` (AnalysisSettings) has the generic terminal sheet on: terminal_sheet_for."""
+    without either or with 0: a perfect plate [A70], unless `analysis` (AnalysisSettings) has the generic terminal
+    sheet on (the default since 2026-12-12 [A141]): terminal_sheet_for. With it off a part whose terminal is not
+    given shows its pad dark with a sharp rim (the user, 2026-10-26, when nothing was assumed: "treated as perfect
+    conductor so the User can identify it by seeing black areas and the knife's edge")."""
     return terminal_sheet_for(fp, analysis)[0]
 
 
-def terminal_sheet_for(fp, analysis=None) -> tuple[Optional[float], bool]:
-    """(the part's terminal sheet in Ω per square or None for a perfect plate, whether it is the generic one).
+def terminal_sheet_for(fp, analysis=None, tab: bool = False) -> tuple[Optional[float], object]:
+    """(the part's terminal sheet in Ω per square or None for a perfect plate, whether it is the generic one: False,
+    True, or "tab" for a power package's tab).
     The part's own value (its field, 0 included: a perfect plate it was given) always wins; a part without one gets
     analysis.generic_terminal_sheet_ohms when analysis.generic_terminal_sheet is on [A141], else it stays a perfect
-    plate as before (terminal_of). A generic value of 0 is a perfect plate too, and not counted as generic."""
+    plate as before (terminal_of). A generic value of 0 is a perfect plate too, and not counted as generic.
+    `tab`: the terminal is a power package's tab (a switch's or a vertical FET's drain, a lead frame about 0.2 mm of
+    copper alloy, not a 35 µm end cap): its generic sheet is GENERIC_TAB_SHEET_OHMS, or the generic value when that is
+    lower. The end cap's 0.5 mΩ/□ on a tab made the copper under it carry too much: a buck's hot loop read 27 % more
+    resistance than with the tab's own lead frame (the verifier, 2026-12-12)."""
     from ..components.fields import terminal_problem, terminal_sheet
     own = terminal_sheet(fp)
     if own is not None:
@@ -821,18 +834,20 @@ def terminal_sheet_for(fp, analysis=None) -> tuple[Optional[float], bool]:
     if analysis is not None and getattr(analysis, "generic_terminal_sheet", False):
         ohms = float(analysis.generic_terminal_sheet_ohms)
         if ohms > 0:
-            return ohms, True
+            from ..config.settings import GENERIC_TAB_SHEET_OHMS
+            return (min(ohms, GENERIC_TAB_SHEET_OHMS), "tab") if tab else (ohms, True)
     return None, False
 
 
-def record_terminal(st: StackBuild, fp, generic: bool):
-    """Note in the model `st` how a part's terminal sheet came about: generic (st.terminals True), its own (False),
-    or an unreadable field (st.terminal_problems: the part keeps a perfect plate, terminal_sheet_for)."""
+def record_terminal(st: StackBuild, fp, generic):
+    """Note in the model `st` how a part's terminal sheet came about: generic (st.terminals True; "tab" for a power
+    package's tab, the lead frame's value: it stays "tab" once any of the part's sides was one), its own (False), or
+    an unreadable field (st.terminal_problems: the part keeps a perfect plate, terminal_sheet_for)."""
     from ..components.fields import terminal_problem
     bad = terminal_problem(fp)
     if bad:
         st.terminal_problems[fp.reference] = bad
-    else:
+    elif st.terminals.get(fp.reference) != "tab":
         st.terminals[fp.reference] = generic
 
 
@@ -858,6 +873,17 @@ def sheet_text(ohms: float) -> str:
     return f"{ohms:.3g} Ω/□" if ohms >= 1 else f"{ohms * 1e3:.3g} mΩ/□"
 
 
+def assumed_text(ohms: float) -> str:
+    """What a generic terminal sheet of `ohms` stands for, for the notes (the user, 2026-12-12: "make a note what is
+    assumed for the Terminal Sheet Resistance if none is available"): the built-in value's assumption [A141], or that
+    the value was set by hand."""
+    from ..config.settings import GENERIC_TERMINAL_SHEET_OHMS
+    if math.isclose(ohms, GENERIC_TERMINAL_SHEET_OHMS, rel_tol=1e-9):
+        return ("assumed: an SMD end cap of about 35 µm copper-equivalent metal with its solder, an estimate; give a "
+                "part its Terminal Sheet Resistance field to replace it")
+    return "the value set in Preferences or the settings file, not the part's own"
+
+
 def generic_terminal_notes(terminals: dict[str, bool], ohms: float, where: str = "", problems: Optional[dict] = None
                            ) -> list[str]:
     """The notes about terminal sheets for a set of parts `terminals` (StackBuild.terminals: reference -> generic or the
@@ -868,16 +894,24 @@ def generic_terminal_notes(terminals: dict[str, bool], ohms: float, where: str =
     out = []
     generic = sorted((r for r, g in terminals.items() if g), key=natural_key)
     if generic:
+        from ..config.settings import GENERIC_TAB_SHEET_OHMS
         own = len(terminals) - len(generic)
-        names = ", ".join(generic[:GENERIC_NOTE_REFS]) + (", …" if len(generic) > GENERIC_NOTE_REFS else "")
-        head = f"{GENERIC_NOTE_HEAD} {sheet_text(ohms)} used{where}"
-        if own == 0:
-            out.append(f"{head} for every part ({len(generic)}: {names}); none carries its own Terminal Sheet "
-                       "Resistance")
-        else:
-            out.append(f"{head} for {len(generic)} part{'s' if len(generic) != 1 else ''} without their own "
-                       f"({names}); {own} part{'s' if own != 1 else ''} {'carry' if own != 1 else 'carries'} "
-                       f"{'their' if own != 1 else 'its'} own")
+        caps = [r for r in generic if terminals[r] != "tab"]        # end caps and clips: the generic value
+        tabs = [r for r in generic if terminals[r] == "tab"]        # power packages' tabs: the lead frame's
+        listed = lambda refs: ", ".join(refs[:GENERIC_NOTE_REFS]) + (", …" if len(refs) > GENERIC_NOTE_REFS else "")  # noqa: E731
+        parts = []
+        if caps:
+            parts.append(f"{sheet_text(ohms)} ({assumed_text(ohms)}) for {len(caps)} part{'s' if len(caps) != 1 else ''} "
+                         f"({listed(caps)})")
+        if tabs:
+            tab = min(ohms, GENERIC_TAB_SHEET_OHMS)
+            why = ("assumed: a power package's lead frame of about 0.2 mm copper alloy, an estimate"
+                   if tab == GENERIC_TAB_SHEET_OHMS else "the value set in Preferences or the settings file")
+            parts.append(f"{sheet_text(tab)} on the tabs of {listed(tabs)} ({why})")
+        tail = ("none carries its own Terminal Sheet Resistance" if own == 0 else
+                f"{own} part{'s' if own != 1 else ''} {'carry' if own != 1 else 'carries'} "
+                f"{'their' if own != 1 else 'its'} own")
+        out.append(f"{GENERIC_NOTE_HEAD} used{where} where a part gives none: {'; '.join(parts)}; {tail}")
     out += [problems[r] for r in sorted(problems or {}, key=natural_key)]
     return out
 
@@ -888,6 +922,15 @@ def view_wording(setup) -> str:
     kind = type(setup).__name__
     word = {"ConverterSetup": "stage", "RouteSetup": "path", "DcLoadSetup": "load", "PdnSetup": "rail"}.get(kind, "view")
     return f" in this {word}'s models"
+
+
+def merge_terminals(into: dict, more: dict) -> dict:
+    """Add one model's terminal map (StackBuild.terminals) to `into`: a part that is a tab ("tab") in any model stays
+    one, so its note names the lead frame's value."""
+    for ref, g in more.items():
+        if into.get(ref) != "tab":
+            into[ref] = g
+    return into
 
 
 def note_generic_terminals(setups: list, config: Config, result: Optional["SimulationResult"] = None) -> list[str]:
@@ -908,10 +951,10 @@ def note_generic_terminals(setups: list, config: Config, result: Optional["Simul
         for run in _model_runs(s):
             stack = {"terminals": dict(getattr(run.build, "terminals", {})),
                      "bad": dict(getattr(run.build, "terminal_problems", {}))}
-            everyone.update(stack["terminals"])
+            merge_terminals(everyone, stack["terminals"])
             bad_all.update(stack["bad"])
             if run is not getattr(s, "cavity", None):       # the board-wide model is the run's, not this view's
-                mine.update(stack["terminals"])
+                merge_terminals(mine, stack["terminals"])
                 bad.update(stack["bad"])
         res = getattr(s, "res", None)
         if res is not None and hasattr(res, "notes"):
@@ -1066,6 +1109,52 @@ def pin_lids(st: StackBuild, board, pads: list, pin_params, snap: float) -> None
         if lid is not None:
             st.branches += bonds
             st.pin_lids[pin] = lid
+
+
+def lone_terminals(st: StackBuild, board, config: Config, plane_nets: set, pin_params) -> None:
+    """The terminal metal of a fitted, modelled part whose pads lie on the model's copper but which is not a lumped
+    part of this model (only one of its sides is on the model's nets: a damping resistor or a capacitor beside a power
+    path, whose own current this model does not carry): over each such side's pads its terminal sheet (terminal_nodes
+    [A70]: the part's own Terminal Sheet Resistance, else the generic one [A141]), soldered to the copper under it, with
+    nothing feeding it. A current that crosses the pad then shares itself between the copper and the terminal, as on
+    the lumped parts' pads; before 2026-12-12 such a pad was bare copper (the user: "all pad should have a generic
+    Terminal Sheet Resistance if non was defined in the part itself"; a damping resistor's pad on an input path read
+    full brightness beside the half-dim terminals of its neighbours). Nothing without a sheet (generic off, or the
+    part's own 0): the pad stays bare copper, as before. A through-hole side, a side already a lid (st.side_lids) or a
+    pin's own metal (st.pin_lids) is left alone."""
+    for fp in board.footprints:
+        if getattr(fp, "dnp", False):
+            continue
+        model = config.model_for(fp.reference)
+        if model is None or model.kind == "open":
+            continue
+        fpads = [p for p in model_pads(fp, model) if p.net in plane_nets]
+        # a part this model already gave its terminals (a lumped part, a vertical FET's drain under its die, a stage's
+        # tab: record_terminal noted it; a FET's drain side is no side_lids entry) keeps them: a second sheet over its
+        # pads would double its metal
+        done = fp.reference in st.terminals or fp.reference in st.terminal_problems
+        if not fpads or done or all((fp.reference, p.net) in st.side_lids for p in fpads):
+            continue
+        if not part_conducts(model):     # an op-amp's or a buffer's pins: an IC's leads, no end cap to assume
+            continue
+        sheet, generic = terminal_sheet_for(fp, config.analysis, tab=power_tab(fp, fpads))
+        if not sheet:
+            continue
+        bond_um = pin_params(fp.reference).bond
+        rc = BOND_RC if bond_um is None else SOLDER_RHO * max(bond_um, BOND_MIN_UM) * 1e-6
+        for net in dict.fromkeys(p.net for p in fpads):
+            side = [p for p in fpads if p.net == net]
+            if (fp.reference, net) in st.side_lids or tht_pins(side) or any(p.pin in st.pin_lids for p in side):
+                continue
+            nodes = pad_nodes(st, side)
+            if len(nodes) < 2:
+                continue
+            from ..geometry.shapes import pad_shape
+            area = sum(getattr(pad_shape(p), "area", 0.0) or 0.0 for p in side)
+            r = rc / (max(float(area), 1e-3) * 1e-6) * len(nodes)       # the side's joint over its nodes
+            _, branches = terminal_nodes(st, nodes, r, sheet, fp.reference, pads_outline(side))
+            st.branches += branches
+            record_terminal(st, fp, generic)
 
 
 PIN_DRILL_SHARE = 0.5       # a through-hole pad holds the part's pin when its hole is at least this share of the widest
@@ -1251,6 +1340,18 @@ def add_terminal_vectors(fields: list[dict], weights: Optional[list[float]] = No
     return out
 
 
+def power_tab(fp, pads: list) -> bool:
+    """Whether a part's terminals are a power package's lead frame (its generic sheet the tab's,
+    terminal_sheet_for's `tab`): a transistor, a diode or an IC (reference Q, D or U) with a pad at least TAB_MM
+    wide (its narrower side) among `pads`, the switch_lids rule [A65], whatever its model (a resistor, the short a
+    series pass FET gets, a switch) or pin values. Before 2026-12-12 only die_side's resistor FETs and switch_lids'
+    tabs counted: a pass FET modelled as a short got the 0.5 mΩ/□ end cap on its 10 mm drain tab (the verifier)."""
+    ref = fp.reference.upper()
+    if not ref[:1] in ("Q", "D", "U"):
+        return False
+    return max((min(p.size) for p in pads), default=0.0) >= TAB_MM
+
+
 def die_side(fp, model, sides: list, entry: Optional[str]) -> Optional[int]:
     """Which side (0 / 1) of a lumped part is a vertical FET's drain tab with the die's resistance on it, or None
     [A68]: a transistor (reference Q...) modelled as a resistor with R > 0, its widest pad at least TAB_MM wide on
@@ -1340,7 +1441,7 @@ def switch_lids(st: StackBuild, board: Board, config: Config, plane_nets: set[st
                 done.add((el.ref, net))
                 if entry != "tab" and max(min(p.size) for p in pads) < TAB_MM:
                     continue
-                sheet, generic = terminal_sheet_for(el.fp, config.analysis)
+                sheet, generic = terminal_sheet_for(el.fp, config.analysis, tab=True)     # a lead frame
                 record_terminal(st, el.fp, generic)
                 rect = terminal_rect(el.fp, pads, pin_params(el.ref).metal)     # its die or clip's contact [A78]
                 lid, bonds = part_lid(st, pads, el.ref, snap, pin_params(el.ref).bond, sheet, fed=True, rect=rect)

@@ -746,8 +746,11 @@ Both pitches are divided by √`analysis.resolution` and both budgets multiplied
   strip a pitch long and as wide as the pads across it, `sheet_widths` [A88]; one square inside the pads) and feeds
   the part evenly over the terminal (equal branches from the part's node to every
   terminal node, `ENTRY_SHARE` 1 % of its DC resistance per side, taken off the part's own branch). `terminal_of`: the part fields
-  `Terminal Sheet Resistance` (Ω/□) or `Terminal Metal` ("0.15mm bronze": ρ/t), else (and for 0) the perfect
-  plate: nothing is assumed, so an uncharacterised part shows its dark pad and sharp rim (the user).
+  `Terminal Sheet Resistance` (Ω/□) or `Terminal Metal` ("0.15mm bronze": ρ/t), else the generic sheet
+  (`terminal_sheet_for`, `analysis.generic_terminal_sheet`, on by default since 2026-12-12 [A141]: 0.5 mΩ/□ for an end
+  cap or clip, 0.1 mΩ/□ on a power package's tab, named in the run's notes); a field of 0, or the generic sheet off,
+  is the perfect plate, whose pad reads dark with a sharp rim. A modelled part with only one side on a model's nets
+  gets its terminal sheet too, soldered over its pads with nothing feeding it (`lone_terminals`).
   Validated in tests/test_pad_bond.py against two sheets in parallel.
   The tabs read it too (2026-10-26, the user: "it should definetly not ignore those"): a vertical FET's drain tab
   (`die_branches(sheet=...)`, `terminal_nodes`) is the sheet under the die, the die's branches standing on its nodes

@@ -26,6 +26,8 @@ from .modifications import Modification, ModificationError
 SETTINGS_SUFFIX = ".groundtruth.yaml"
 SCHEMA_VERSION = 1
 GENERIC_TERMINAL_SHEET_OHMS = 0.5e-3    # the generic terminal sheet, Ω per square: a typical SMD end cap + solder [A141]
+GENERIC_TAB_SHEET_OHMS = 0.1e-3         # ... on a power package's tab: a lead frame of ~0.2 mm copper alloy (C194,
+                                        # ρ ≈ 2e-8 Ω·m) [A141]
 TERMINAL_SHEET_MAX_OHMS = 0.1           # the most a generic sheet may be (the part field's own range): above it a unit is missing
 GND_PATTERN = re.compile(r"(^|[/_\-])(A|D|P|S|CHASSIS|EARTH)?GND(\d*|_.*)?$|^(VSS|0V)$", re.IGNORECASE)
 
@@ -566,10 +568,11 @@ class AnalysisSettings:
                                           # solve on a multi-layer board takes about 1.1x as long [A94] (on: the default since 2026-11-29);
                                           # Preferences "Plane screening" and --plane-screening replace it per run
     # a generic terminal sheet for the lumped parts without their own Terminal Sheet Resistance / Terminal Metal: a
-    # part's own value (its field, 0 included) always wins; off by default (the user, 2026-10-26: no assumed value, a
-    # part without one shows its pad dark so the cue to give it is seen). Preferences "Generic terminal sheet" and
-    # --generic-terminal-sheet replace it per run
-    generic_terminal_sheet: bool = False
+    # part's own value (its field, 0 included) always wins. On by default since 2026-12-12 (the user: "all pad should
+    # have a generic Terminal Sheet Resistance if non was defined in the part itself"; off before, from 2026-10-26, so
+    # a part without one showed its pad dark): a perfect plate over a pad is not a real terminal [A141]. Preferences
+    # "Terminal sheet" and --generic-terminal-sheet replace it per run; every run that uses it says so in its notes
+    generic_terminal_sheet: bool = True
     generic_terminal_sheet_ohms: float = GENERIC_TERMINAL_SHEET_OHMS    # Ω per square [A141]
     cavity_max_nodes: int = 40_000        # grid budget of the board-wide plane-capacitance model
     max_solves: int = 10                  # harmonics solved per route (initial + adaptive refinement)
@@ -1612,7 +1615,8 @@ def config_from_data(data: Any) -> Config:
             planes=str(a.get("planes", "auto")),
             plane_capacitance=bool(a.get("plane_capacitance", True)),
             plane_screening=_switch(a.get("plane_screening"), "analysis.plane_screening", errors, default=True),
-            generic_terminal_sheet=_switch(a.get("generic_terminal_sheet"), "analysis.generic_terminal_sheet", errors),
+            generic_terminal_sheet=_switch(a.get("generic_terminal_sheet"), "analysis.generic_terminal_sheet", errors,
+                                           default=True),
             generic_terminal_sheet_ohms=_sheet_ohms(a.get("generic_terminal_sheet_ohms"),
                                                     "analysis.generic_terminal_sheet_ohms", errors),
             cavity_max_nodes=int(a.get("cavity_max_nodes", 40_000)),
@@ -2095,7 +2099,7 @@ class SettingsFile:
         doc["analysis"] = CommentedMap(grid_mm="auto", margin_mm=10.0, solve_points=4, limit_class="B",
                                        distance_m="auto", ground_reflection=True,
                                        planes="auto", plane_capacitance=True, plane_screening=True,
-                                       generic_terminal_sheet=False, generic_terminal_sheet_ohms="0.5mOhm",
+                                       generic_terminal_sheet=True, generic_terminal_sheet_ohms="0.5mOhm",
                                        cavity_max_nodes=40000, max_solves=10, max_frequency="auto",
                                        driver_ohms=25.0, load_pf=5.0, threads="auto", gpu="auto", conducted="cispr32",
                                        conducted_class="B", via_plating_um=25.0)

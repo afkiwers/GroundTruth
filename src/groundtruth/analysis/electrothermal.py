@@ -108,7 +108,7 @@ def _hot_stage(model, dst, c):
     from .power import dc_analysis
     plan = c.dc_plan
     hot = copy.copy(c)
-    for k in ("dc_vectors", "dc_branch", "dc_via", "dc_ripple_sq", "dc_ripple_branch", "dc_ripple_via"):
+    for k in ("dc_vectors", "dc_branch", "dc_via", "dc_ripple_sq", "dc_ripple_branch", "dc_ripple_via", "dc_hot_shown"):
         setattr(hot, k, {})
     # the terminals' current is shown only (results/terminals.py): the cold one stays, a copy so that the rescale of
     # a hot path (power._rescale_path) leaves the cold result's alone
