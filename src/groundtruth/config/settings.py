@@ -25,6 +25,8 @@ from .modifications import Modification, ModificationError
 
 SETTINGS_SUFFIX = ".groundtruth.yaml"
 SCHEMA_VERSION = 1
+GENERIC_TERMINAL_SHEET_OHMS = 0.5e-3    # the generic terminal sheet, Ω per square: a typical SMD end cap + solder [A141]
+TERMINAL_SHEET_MAX_OHMS = 0.1           # the most a generic sheet may be (the part field's own range): above it a unit is missing
 GND_PATTERN = re.compile(r"(^|[/_\-])(A|D|P|S|CHASSIS|EARTH)?GND(\d*|_.*)?$|^(VSS|0V)$", re.IGNORECASE)
 
 HEADER = """\
@@ -563,6 +565,12 @@ class AnalysisSettings:
                                           # 0.1-0.7 % where the one sheet per layer is 7-27 % off, and a board-wide
                                           # solve on a multi-layer board takes about 1.1x as long [A94] (on: the default since 2026-11-29);
                                           # Preferences "Plane screening" and --plane-screening replace it per run
+    # a generic terminal sheet for the lumped parts without their own Terminal Sheet Resistance / Terminal Metal: a
+    # part's own value (its field, 0 included) always wins; off by default (the user, 2026-10-26: no assumed value, a
+    # part without one shows its pad dark so the cue to give it is seen). Preferences "Generic terminal sheet" and
+    # --generic-terminal-sheet replace it per run
+    generic_terminal_sheet: bool = False
+    generic_terminal_sheet_ohms: float = GENERIC_TERMINAL_SHEET_OHMS    # Ω per square [A141]
     cavity_max_nodes: int = 40_000        # grid budget of the board-wide plane-capacitance model
     max_solves: int = 10                  # harmonics solved per route (initial + adaptive refinement)
     max_frequency: Optional[float] = None  # Hz: the highest harmonic evaluated (None = auto: the edge's own band,
@@ -909,6 +917,29 @@ def _switch(v: Any, name: str, errors: list[str], default: bool = False) -> bool
         return False
     errors.append(f"{name} must be on or off, not {v!r}")
     return default
+
+
+def _sheet_ohms(v: Any, name: str, errors: list[str]) -> float:
+    """A sheet resistance in Ω per square as written in the settings ("0.5mOhm", 0.0005); not set: the generic
+    default [A141]. A negative or unreadable value is reported in `errors` and the default is taken."""
+    if v is None:
+        return GENERIC_TERMINAL_SHEET_OHMS
+    try:
+        x = _num(v, name, "ohm")
+    except ConfigError as e:
+        errors += e.messages
+        return GENERIC_TERMINAL_SHEET_OHMS
+    if x != x:                           # NaN (YAML .nan): neither a value nor caught by the range checks
+        errors.append(f"{name} is not a number: {v!r}")
+        return GENERIC_TERMINAL_SHEET_OHMS
+    if x < 0:
+        errors.append(f"{name} must not be negative, not {v!r}")
+        return GENERIC_TERMINAL_SHEET_OHMS
+    if x > TERMINAL_SHEET_MAX_OHMS:      # a bare 0.5 is 0.5 Ω/□, a thousand times a terminal's: meant as mΩ
+        errors.append(f"{name} {v!r} is {x:g} Ω per square, far more than a part's terminal metal (about 0.1-1 mΩ "
+                      "per square): write the unit, e.g. 0.5mOhm")
+        return GENERIC_TERMINAL_SHEET_OHMS
+    return x
 
 
 def _refs(v: Any) -> list[str]:
@@ -1581,6 +1612,9 @@ def config_from_data(data: Any) -> Config:
             planes=str(a.get("planes", "auto")),
             plane_capacitance=bool(a.get("plane_capacitance", True)),
             plane_screening=_switch(a.get("plane_screening"), "analysis.plane_screening", errors, default=True),
+            generic_terminal_sheet=_switch(a.get("generic_terminal_sheet"), "analysis.generic_terminal_sheet", errors),
+            generic_terminal_sheet_ohms=_sheet_ohms(a.get("generic_terminal_sheet_ohms"),
+                                                    "analysis.generic_terminal_sheet_ohms", errors),
             cavity_max_nodes=int(a.get("cavity_max_nodes", 40_000)),
             max_solves=int(a.get("max_solves", 10)),
             max_frequency=None if str(a.get("max_frequency", "auto")).lower() == "auto"
@@ -2061,6 +2095,7 @@ class SettingsFile:
         doc["analysis"] = CommentedMap(grid_mm="auto", margin_mm=10.0, solve_points=4, limit_class="B",
                                        distance_m="auto", ground_reflection=True,
                                        planes="auto", plane_capacitance=True, plane_screening=True,
+                                       generic_terminal_sheet=False, generic_terminal_sheet_ohms="0.5mOhm",
                                        cavity_max_nodes=40000, max_solves=10, max_frequency="auto",
                                        driver_ohms=25.0, load_pf=5.0, threads="auto", gpu="auto", conducted="cispr32",
                                        conducted_class="B", via_plating_um=25.0)

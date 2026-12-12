@@ -2005,6 +2005,17 @@ they are stored in <code>%LOCALAPPDATA%\GroundTruth\ui.json</code>. Hover over a
   <b>(i)</b> button beside it for <a href="#screening">what it does, what it costs and when to turn it off</a>.
   <i>From the settings file</i>: its <code>analysis.plane_screening</code> (on when not set); the command line has
   <code>--plane-screening on|off</code>.</td></tr>
+<tr><td valign="top"><b>Terminal sheet</b></td><td>"Generic terminal sheet for parts without their own", a tick and a
+  value (empty: the settings file's value, else 0.5 mΩ per square; 0 means perfect terminals, nothing generic;
+  a value that can't be read refuses OK; 0.5 mΩ is a typical SMD part's tinned end cap and solder). Ticked: every lumped part
+  without its own <b>Terminal Sheet Resistance</b> / <b>Terminal Metal</b> field gets that sheet, so the copper under
+  its pads carries current instead of reading black under a perfect plate; a part's own field always wins (a field of
+  <code>0</code> is a perfect plate it was given, and stays one; a field that is written but can't be read keeps the
+  perfect plate too, and a note names the part). The value is an estimate by category: when any part
+  got it, the run says so (a note in the Results tab's summary line and in the report, naming the parts and how many
+  carry their own value). Unticked (the default): the settings file's <code>analysis.generic_terminal_sheet</code> and
+  <code>analysis.generic_terminal_sheet_ohms</code> (off when not set); the command line has
+  <code>--generic-terminal-sheet on|off</code> and <code>--generic-terminal-sheet-ohms 0.5mOhm</code>.</td></tr>
 <tr><td valign="top"><b>All cores</b> (opt-in)</td><td>"Use every core": Solver threads <i>auto</i> uses every
   physical core (not at most 4), and after the first frequencies the refinement solves up to 4 frequencies per net or
   power stage at once while cores would otherwise wait, with its solve budget raised as much. It helps big machines
@@ -2832,7 +2843,8 @@ smaller but dense, which a regular grid lets it apply with FFTs.</p>
     pad): the current hands over to the part where the copper brings it to the pad, mostly at the edge it arrives
     at, falling off across the pad, not at a few points of it. That metal is taken as a perfect conductor unless the
     part says otherwise, so a part whose terminal isn't given shows its pad <b>dark with a sharp bright rim</b>: the
-    cue to give it. An inductor's clip or a capacitor's or resistor's end cap is thin, about as resistive as the board
+    cue to give it (or tick Preferences' <b>Generic terminal sheet</b> to give every part without a value of its own a
+    typical 0.5 mΩ per square; the results then say that generic values were used). An inductor's clip or a capacitor's or resistor's end cap is thin, about as resistive as the board
     copper under it (0.17-0.77 mΩ per square), and then shares the pad's current with the copper across the whole pad.
     Give it as a part field (an HTTP lib parameter, or typed into the symbol): <b>Terminal Sheet Resistance</b> in Ω
     per square (<code>0.77mΩ</code>, or a bare number in Ω), or <b>Terminal Metal</b> as thickness and material

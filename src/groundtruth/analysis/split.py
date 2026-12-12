@@ -150,9 +150,18 @@ def merge_parts(config: Config, nets: Optional[list], parts: list[SimulationResu
     pdn_order = {d.label: n for n, d in enumerate(getattr(cfg, "pdn", ()))}
     result.pdn = sorted((r for p in parts for r in getattr(p, "pdn", ())),
                         key=lambda r: pdn_order.get(r.name, len(pdn_order)))
-    for text in [n for p in parts for n in p.notes] + list(notes or []):
+    # the terminal-sheet notes of the parts are rebuilt as ONE from the union of their maps (each part saw only its own
+    # models' parts, so its note differs from the others'; simulate.note_generic_terminals [A141])
+    from .simulate import generic_terminal_notes, is_terminal_note
+    for text in [n for p in parts for n in p.notes if not is_terminal_note(n)] + list(notes or []):
         if text not in result.notes:
             result.notes.append(text)
+    for p in parts:
+        result.generic_terminals.update(getattr(p, "generic_terminals", {}) or {})
+        result.terminal_problems.update(getattr(p, "terminal_problems", {}) or {})
+    if cfg.analysis.generic_terminal_sheet:
+        result.notes += generic_terminal_notes(result.generic_terminals, cfg.analysis.generic_terminal_sheet_ohms,
+                                               "", result.terminal_problems)
     # every part sets each capacitor at its DC voltage over the whole board (analysis/bias.py): one part's table
     result.cap_bias = next((list(p.cap_bias) for p in parts if getattr(p, "cap_bias", None)), [])
     result.groups = max((p.groups for p in parts), default=1)

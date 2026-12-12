@@ -12,6 +12,8 @@ analysis: {grid_mm: auto, margin_mm: 10, solve_points: 4, limit_class: B, distan
            plane_capacitance: true,              # board-wide model with plane-pair capacitance from the stackup
            plane_screening: true,                # a plane between two others as two face sheets (true: right at high
                                                  # frequency, ~1.1x the board-wide solve time on a multi-layer board)
+           generic_terminal_sheet: false,        # true: parts without a Terminal Sheet Resistance get the value below
+           generic_terminal_sheet_ohms: 0.5mOhm, # Ω per square [A141]
            cavity_max_nodes: 40000,              # its grid budget (raise for big boards; cost grows ~linearly)
            max_solves: 10,                       # harmonics solved per route (initial + refinement)
            threads: auto, gpu: auto,             # parallel solves (auto: physical cores, at most 4); GPU: auto | on | off
@@ -91,6 +93,8 @@ thermal and what-if keys are in [power.md](power.md) and [plugin.md](plugin.md#f
 | `analysis.max_solves` | 10 | Harmonics solved per route in all (the first ones plus refinement near the limit). |
 | `analysis.max_nodes` | 100000 | Grid budget of each route or power-stage model. |
 | `analysis.plane_capacitance` | true | The board-wide model with plane-pair capacitance (displacement current, plane resonances). |
+| `analysis.generic_terminal_sheet` | false | A generic terminal sheet for the lumped parts without their own `Terminal Sheet Resistance` / `Terminal Metal` field (a typical SMD part's end cap and solder): their pads' copper then carries current instead of reading black under a perfect plate. A part's own value, 0 included, always wins; a field that is written but unreadable keeps the perfect plate and the notes name the part. The kept run records the option, and a history comparison shows it when two runs differ in it. Off by default (no assumed value). Whenever a part got the generic value the run's notes, the Results tab's summary line of each affected net or stage and the report say so (which parts, how many carry their own value). The plugin's Preferences (**Terminal sheet**) and `--generic-terminal-sheet on\|off` replace it for one computer or one run. |
+| `analysis.generic_terminal_sheet_ohms` | 0.5mOhm | The generic terminal sheet's resistance in Ω per square (a number or `0.5mOhm`; 0.5 mΩ/□ is about a 35 µm copper-equivalent end cap, an estimate [A141]). A value above 0.1 Ω/□ is refused (a bare `0.5` is 0.5 Ω/□: write the unit). `--generic-terminal-sheet-ohms` and Preferences replace it. |
 | `analysis.plane_screening` | true | A plane with other planes on both sides (ground / power / ground) as two face sheets, so it screens one side from the other at high frequency: within 1 % of the exact slab result where one sheet per layer reads 7-27 % off. A board-wide solve on a multi-layer board takes about 1.1 times as long (a six-layer board's clock net: 138 s off, 155 s on; 3.5 times before 2026-11-06). Two-layer boards and the DC models are unchanged. The plugin's Preferences (**Plane screening**, with an (i) button that opens the help) and `groundtruth simulate --plane-screening on\|off` replace it for one computer or one run. |
 | `analysis.cavity_max_nodes` | 40000 | Grid budget of that board-wide model (raise it for big boards; the cost grows about linearly). |
 | `analysis.planes` | `auto` | `auto`: every plane layer in the region; `nearest`: one plane only. |

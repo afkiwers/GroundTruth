@@ -513,7 +513,8 @@ def part_losses(board: Board, config: Config, converters, fixed: bool = False) -
             return
         e = out.setdefault(ref, {"ref": ref, "power_w": 0.0, "what": [], "by": {}})
         e["power_w"] += w
-        e["what"].append(what)
+        if what not in e["what"]:                   # one cause once (a part and its joints in one path)
+            e["what"].append(what)
         e["by"][cat] = e["by"].get(cat, 0.0) + w
         if tc > 0:
             e.setdefault("tdep", {})
@@ -703,8 +704,10 @@ def part_losses(board: Board, config: Config, converters, fixed: bool = False) -
                 if path["name"].startswith("input "):
                     through(p, path["current_a"], "part")
             for p in path.get("joints", []):            # its solder joints (power.dc_summary) at the part
-                add(p["name"], p["r_mohm"] * 1e-3 * path["current_a"] ** 2, f"solder joints, DC {path['name']}",
-                    "series parts")
+                # named "in DC <path>" like the part's own loss when it has one there (one cause, said once)
+                own = f"in DC {path['name']}" if any(q["name"] == p["name"] for q in path.get("parts", [])) else None
+                add(p["name"], p["r_mohm"] * 1e-3 * path["current_a"] ** 2,
+                    own or f"solder joints, DC {path['name']}", "series parts")
                 if path["name"].startswith("input "):
                     through(p, path["current_a"], "joints")
     # the cross terms of a part in several supply paths: (Σ √R_k·I_k)² − Σ R_k·I_k², what one part carrying the

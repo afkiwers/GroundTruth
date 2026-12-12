@@ -51,7 +51,7 @@ from ..core.issues import Issue, resolve_severity
 from ..emi.conducted import conducted_table, describe, frequency_range, lisn_loop_impedance, stage_limit
 from ..emi.radiation import emission_table, limit_range
 from ..emi.spectrum import analysis_band, trapezoid_harmonics
-from ..solver.peec import Branch, RouteExcitation, Solution, SolverError, TraceSegment
+from ..solver.peec import Branch, LidNode, RouteExcitation, Solution, SolverError, TraceSegment
 from .pins import feed_layers
 from .simulate import (BoardModel, ModelRun, RouteResult, StackBuild, _choose_pitch, _interp_loglog,
                        add_terminal_vectors, cell_areas, grid_cells_of, terminal_vectors,
@@ -1940,8 +1940,16 @@ def dc_summary(st: StackBuild, sol: Solution, current: float, name: str, plating
     parts: dict[str, dict] = {}
     flow: dict[str, complex] = {}           # a part's parallel branches (simulate.part_pairs): their currents add
     flow_d: dict[str, complex] = {}
+    entries: dict[str, float] = {}          # the parts' even entries into their terminals (part_lid): R share, mΩ
     joints: dict[str, float] = {}           # the parts' solder joints (simulate.part_lid's bonds [A65]): R share, Ω
     for b, cur, cd in zip(st.plane.branches, sol.I_branch, i_d):
+        if b.kind == "bond" and isinstance(b.a, LidNode) and isinstance(b.b, LidNode):
+            # a part's even entry into its terminal (simulate.part_lid: a share, ENTRY_SHARE, of the part's own DC
+            # resistance, taken off its branch): the part's own resistance, so booked to the part and not to its
+            # solder joints (its branch alone read ~25 mΩ low and its "joints" 24 mΩ for an inductor's 1.2 Ω) [A70]
+            entries[b.name] = entries.get(b.name, 0.0) + ((float(abs(cur)) ** 2 + (k_r * float(abs(cd))) ** 2)
+                                                           * gain * complex(b.z(DC_F)).real * 1e3)
+            continue
         if b.kind in ("bond", "sheet"):     # its solder joints and its terminal's own metal (simulate.part_lid)
             # not the copper's: a part's terminal bridges its own pad, so current crosses its joints even where the
             # part itself carries none (a capacitor at DC); Thermal heats them at the part
@@ -1955,7 +1963,16 @@ def dc_summary(st: StackBuild, sol: Solution, current: float, name: str, plating
         p = parts.setdefault(b.name, {"name": b.name, "current_a": 0.0, "r_mohm": 0.0})
         p["current_a"] = float(math.hypot(abs(flow[b.name]), k_r * abs(flow_d[b.name]))) * e
         p["r_mohm"] += (float(abs(cur)) ** 2 + (k_r * float(abs(cd))) ** 2) * gain * complex(b.z(DC_F)).real * 1e3
+    # the parts the path's current goes through (a part it only ends at carries next to none in its own branch)
     parts = {n: p for n, p in parts.items() if math.hypot(abs(flow[n]), k_r * abs(flow_d[n])) >= 0.01}
+    for n, v in entries.items():            # the entry is part of the part's own resistance
+        if n in parts:
+            parts[n]["r_mohm"] += v
+        else:
+            # a part the path only ends at or touches (its hub the path's end: the inductor after a switch node, a
+            # capacitor's own terminal): not listed as a part here, so its entry stays with its terminal's joints
+            # as before, never with the copper (it is the part's metal, and Thermal heats it at the part)
+            joints[n] = joints.get(n, 0.0) + v * 1e-3
     r_parts = sum(p["r_mohm"] for p in parts.values()) * 1e-3
     r_joints = sum(joints.values())
     out = {"name": name, "current_a": current, "r_mohm": r * 1e3,

@@ -3170,6 +3170,63 @@ def test_plane_screening_is_a_preference_with_an_info_button_that_opens_the_help
     assert opened == [("screening", "")]
 
 
+def test_the_generic_terminal_sheet_is_a_tick_and_a_value_in_preferences(app, frame, monkeypatch):
+    """Preferences > Simulation > "Terminal sheet": unticked by default (the settings file's value stands, no
+    override); ticked it turns analysis.generic_terminal_sheet on for this computer, with the value typed (0.5 mOhm
+    by default); an unreadable value keeps the file's / built-in one."""
+    from groundtruth.ui.prefs_dialog import PreferencesDialog, defaults, overrides
+    assert overrides(defaults({})) == {}
+    with PreferencesDialog(frame, defaults({})) as dlg:
+        assert not dlg.generic_terminal.GetValue() and dlg.generic_terminal_ohms.GetValue() == ""
+        dlg.generic_terminal.SetValue(True)
+        dlg.generic_terminal_ohms.SetValue("0.8mOhm")
+        v = dlg.values()
+    assert v["generic_terminal"] is True and v["generic_terminal_ohms"] == "0.8mOhm"
+    assert overrides(defaults(v)) == {"generic_terminal_sheet": True, "generic_terminal_sheet_ohms": 0.8e-3}
+    assert overrides(defaults(dict(v, generic_terminal_ohms="lots"))) == {"generic_terminal_sheet": True}
+    assert overrides(defaults(dict(v, generic_terminal=False))) == {}
+    assert overrides(defaults(dict(v, generic_terminal_ohms=""))) == {"generic_terminal_sheet": True}   # the file's
+    assert overrides(defaults(dict(v, generic_terminal_ohms="0"))) == {"generic_terminal_sheet": True,
+                                                                        "generic_terminal_sheet_ohms": 0.0}
+    from groundtruth.ui.prefs_dialog import generic_ohms_problem
+    assert generic_ohms_problem("") is None and generic_ohms_problem("0") is None
+    assert generic_ohms_problem("-1mOhm") and generic_ohms_problem("abc")
+    # OK is refused while the ticked value can't be read, accepted once it can
+    shown = []
+    import groundtruth.ui.prefs_dialog as pd
+    monkeypatch.setattr(pd, "message_box", lambda *a, **k: shown.append(a[0]))
+    with PreferencesDialog(frame, defaults({})) as dlg:
+        dlg.generic_terminal.SetValue(True)
+        dlg.generic_terminal_ohms.SetValue("abc")
+        evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+        dlg._on_ok(evt)
+        assert shown and "abc" in shown[0] and not evt.GetSkipped()
+        dlg.generic_terminal_ohms.SetValue("0.7mOhm")
+        evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+        dlg._on_ok(evt)
+        assert evt.GetSkipped()
+
+
+def test_generic_ohms_problem_and_the_red_mark_cleared_by_editing(app, frame, monkeypatch):
+    """generic_ohms_problem: empty, 0, 0.5mOhm fine; a bare 0.5 (0.5 Ω/□: meant as mΩ), text and negatives refused. A
+    refused OK marks the field red, and editing the field clears the mark."""
+    from groundtruth.ui import prefs_dialog as pd
+    for ok in ("", "  ", "0", "0.5mOhm", "0.1"):
+        assert pd.generic_ohms_problem(ok) is None, ok
+    for bad in ("0.5", "abc", "-1m", "-1mOhm"):
+        assert pd.generic_ohms_problem(bad), bad
+    assert "far more" in pd.generic_ohms_problem("0.5")
+    monkeypatch.setattr(pd, "message_box", lambda *a, **k: None)
+    with pd.PreferencesDialog(frame, pd.defaults({})) as dlg:
+        dlg.generic_terminal.SetValue(True)
+        dlg.generic_terminal_ohms.SetValue("0.5")
+        evt = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+        dlg._on_ok(evt)
+        assert not evt.GetSkipped() and dlg.generic_terminal_ohms.GetBackgroundColour() == wx.Colour(255, 190, 190)
+        dlg.generic_terminal_ohms.SetValue("0.5m")                    # an edit
+        assert dlg.generic_terminal_ohms.GetBackgroundColour() != wx.Colour(255, 190, 190)
+
+
 def test_preferences_set_the_capacity_limit(app, frame):
     """Preferences > Thermal > Capacity limit (the user: "expose the thermal capacity limit as setting under
     preferences"): from the settings file by default; a choice becomes thermal.capacity_c for Current capacity."""
