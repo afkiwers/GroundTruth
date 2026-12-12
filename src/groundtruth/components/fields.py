@@ -335,6 +335,20 @@ def terminal_sheet(fp) -> Optional[float]:
     return None
 
 
+def terminal_problem(fp) -> Optional[str]:
+    """Why a part's terminal fields give no value although one is there, else None: its `Terminal Sheet Resistance`
+    or `Terminal Metal` is written but can't be read (text, a negative value) and the other gives none either. The part
+    is then not given the generic terminal sheet (simulate.terminal_sheet_for): it keeps its perfect plate, and the
+    run says so ("Terminal Sheet Resistance of R5 ('abc') can't be read: a perfect terminal")."""
+    if terminal_sheet(fp) is not None:
+        return None
+    for name in (TERMINAL_SHEET, TERMINAL_METAL):
+        r = read(fp, name)
+        if r is not None:                       # present (read: None for an absent or empty field), yet no value
+            return f"{name} of {fp.reference} ('{r.text.strip()}') can't be read: a perfect terminal"
+    return None
+
+
 def _common(board, refs: list[str], name: str, times: int = 1) -> tuple[Optional[Reading], list[str]]:
     """The one value the parts `refs` agree on (× times: a side's parallel FETs together), and notes. Parts without
     the field are skipped; parts that disagree give no value."""

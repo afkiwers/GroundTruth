@@ -99,17 +99,40 @@ def headline(results: dict) -> dict:
 
 def run_meta(board_path: str, source: str, *, by: str, resolution: float = 1.0, what_if: bool = False,
              edits: list[str] = (), only: list[str] = (), seconds: Optional[float] = None,
-             solver: Optional[dict] = None, cell_mm: Optional[float] = None) -> dict:
+             solver: Optional[dict] = None, cell_mm: Optional[float] = None, options: Optional[dict] = None) -> dict:
     """How a run ran, for History.record. source: where the board copy came from ('kicad': KiCad's board with any
     unsaved edits; 'file': the board file; 'saved file': the file, as KiCad could not hand its board over). by:
     'plugin' or 'cli'. only: the nets/stages simulated when not all (CLI --nets). cell_mm: the coarsest model's
-    cell at 1x (cell_mm_of), so Preferences can show each Resolution level's cell size before the next Simulate."""
+    cell at 1x (cell_mm_of), so Preferences can show each Resolution level's cell size before the next Simulate.
+    options: the model switches the run used (run_options), which the comparison shows when two runs differ in one."""
     from .. import __version__
     return {"version": __version__, "by": by,
             "board": {"name": Path(board_path).name, "path": str(board_path), "source": source},
             "resolution": resolution, "what_if": bool(what_if), "edits": list(edits), "only": list(only),
             "seconds": None if seconds is None else round(float(seconds), 1), "solver": dict(solver or {}),
-            "cell_mm": None if cell_mm is None else round(float(cell_mm), 4)}
+            "cell_mm": None if cell_mm is None else round(float(cell_mm), 4), "options": dict(options or {})}
+
+
+def run_options(analysis) -> dict:
+    """The model switches a run used, as run.json keeps them (the effective values: the settings file's with this
+    computer's Preferences and the command line's over them): plane screening on/off and the generic terminal sheet
+    ("off", or its Ω per square) [A141]."""
+    return {"plane_screening": bool(analysis.plane_screening),
+            "generic_terminal_sheet": float(analysis.generic_terminal_sheet_ohms)
+            if analysis.generic_terminal_sheet and analysis.generic_terminal_sheet_ohms > 0 else "off"}   # 0: none used
+
+
+def _option_text(key: str, v) -> str:
+    """One model switch's value for the comparison text ("on", "off", "0.5 mΩ/□"); "not kept" for a run kept before
+    the switch was recorded."""
+    if v is None:
+        return "not kept"
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, (int, float)):
+        from ..analysis.simulate import sheet_text
+        return sheet_text(float(v))
+    return str(v)
 
 
 def cell_mm_of(pitches_mm, resolution: float = 1.0) -> Optional[float]:
@@ -508,8 +531,23 @@ def changes(runs: list[Run]) -> dict[str, list[str]]:
             c.append("resolution")
         if bool(r.meta.get("what_if")) != bool(p.meta.get("what_if")):
             c.append("what-if")
+        # only the switches both runs recorded: a run kept before they were (no options) is not "changed" (compare)
+        ro, po = _options(r), _options(p)
+        if any(ro[k] != po[k] for k in ro.keys() & po.keys()):
+            c.append("model options")
         out[r.id] = c
     return out
+
+
+def _options(run) -> dict:
+    """A run's recorded model switches (run_options). A run kept before they were recorded has no plane screening
+    (unknown: not compared) but the generic terminal sheet "off": it did not exist then, so it was not used."""
+    out = dict(run.meta.get("options") or {})
+    out.setdefault("generic_terminal_sheet", "off")
+    return out
+
+
+OPTION_NAMES = {"plane_screening": "plane screening", "generic_terminal_sheet": "generic terminal sheet"}
 
 
 def _delta(a, b):
@@ -558,6 +596,10 @@ def compare(a: Run, b: Run, settings_lines: int = 200) -> dict:
     for key, what in (("resolution", "resolution"), ("what_if", "what-if edits")):
         if a.meta.get(key) != b.meta.get(key):
             how.append(f"{what}: {_plain(a.meta.get(key))} → {_plain(b.meta.get(key))}")
+    oa, ob = _options(a), _options(b)
+    for key, what in OPTION_NAMES.items():
+        if key in oa and key in ob and oa[key] != ob[key]:       # (a run kept before it was recorded: not compared)
+            how.append(f"{what}: {_option_text(key, oa[key])} → {_option_text(key, ob[key])}")
     return {"a": a.id, "b": b.id, "rows": rows, "fixed": fixed, "new": new, "how": how, "settings_diff": diff,
             "missing": missing}
 
@@ -580,7 +622,7 @@ def comparison_text(cmp: dict, rows: bool = True) -> str:
     """The comparison for a console (CLI `groundtruth history --compare`); rows=False: without the per-item lines
     (the History tab shows those in a table)."""
     lines = [f"{cmp['a']} → {cmp['b']}" + (f" ({'; '.join(cmp['how'])})" if cmp["how"] else
-                                           " (same board, settings and resolution)")]
+                                           " (same board, settings, resolution and model options)")]
     for r in cmp["rows"] if rows else ():
         if r["only"]:
             lines.append(f"{r['name']}: only in {cmp['a'] if r['only'] == 'a' else cmp['b']}")

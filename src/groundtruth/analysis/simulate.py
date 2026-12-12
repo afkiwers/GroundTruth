@@ -203,6 +203,10 @@ class SimulationResult:
     pdn_setups: list = field(default_factory=list)
     solver: dict = field(default_factory=dict)              # gpu.Run.summary(): device, GPU fallbacks
     notes: list[str] = field(default_factory=list)          # about the whole run (a stack's placement)
+    # the parts' terminal sheets (note_generic_terminals): reference -> generic (True) or its own (False), and the
+    # parts whose field can't be read (reference -> the note); a split Simulate's merge_parts rebuilds its one note
+    generic_terminals: dict = field(default_factory=dict)
+    terminal_problems: dict = field(default_factory=dict)
     cap_bias: list = field(default_factory=list)            # bias.CapBias per capacitor with a DC-bias curve
     groups: int = 1                         # model groups solved one after the other (solve_groups: memory)
     # a split Simulate's part (simulate(part=)): its issues by origin, not yet deduplicated/sorted, for merge_parts:
@@ -309,6 +313,12 @@ class StackBuild:
         # a fitted pin in a hole cut out of the copper, of a part without a model (a connector's): the pin's metal as
         # a node of its own, joined to the hole's wall on every layer (pin_lids [A122]); its fed current enters there
         self.pin_lids: dict[str, LidNode] = {}
+        # the lumped parts and tab switches with SMD terminals in this model: reference -> whether the terminal sheet is
+        # the generic one (analysis.generic_terminal_sheet [A141]) and not the part's own (terminal_sheet_for); the
+        # run's and the views' "generic values were used" notes read it (generic_terminal_notes)
+        self.terminals: dict[str, bool] = {}
+        # the parts whose terminal field is written but unreadable (kept a perfect plate): reference -> the note's text
+        self.terminal_problems: dict[str, str] = {}
 
     def index(self, layer: str) -> Optional[int]:
         """A layer's index in the model, None when the model does not have it."""
@@ -557,7 +567,7 @@ class BoardModel:
             bond = pin_params(fp.reference).bond         # the part's own solder thickness (pins.py), else built in
             sides = [[p for p in fpads if p.net == pa.net], [p for p in fpads if p.net == pb.net]]
             # each side's terminal: a perfect plate, or a resistive sheet (its Terminal Sheet Resistance field [A70])
-            sheet = terminal_of(fp, model)
+            sheet, generic = terminal_sheet_for(fp, config.analysis)
             # the even entry's resistance r_e per side: ENTRY_SHARE of the part's own DC resistance, large against the
             # terminal sheet so the current divides evenly over it and does not take the hub as a shortcut between
             # the terminal's nodes; the part's branch is that much less, so the part keeps its value (a shunt's
@@ -575,6 +585,8 @@ class BoardModel:
             # a through-hole side is joined at its pins' barrels (tht_bonds): no terminal sheet, so no even entry r_e
             # to take off the part's branch for it (taken off for it anyway, a through-hole shunt read 2 % low)
             smd = [not tht_pins(side) for side in sides]
+            if any(smd):                                 # a through-hole side ignores the sheet: not counted
+                record_terminal(st, fp, generic)
             if die is not None:
                 # a vertical FET: its on-resistance spread over its tab (die_branches [A68]), the tab's metal a sheet
                 # under the die when given; the other side's metal (the source clip and leads) a lid as at any part,
@@ -785,14 +797,128 @@ BOND_MIN_UM = 0.1           # a perfect bond (the part's `bond:0`) as this thin 
 ENTRY_SHARE = 0.01          # a terminal's even entry: this share of the part's DC resistance per side (taken off it)
 
 
-def terminal_of(fp, model) -> Optional[float]:
+def terminal_of(fp, model=None, analysis=None) -> Optional[float]:
     """A lumped part's terminal metal as a sheet resistance (Ω per square) for part_lid: its `Terminal Sheet
     Resistance` field, else its `Terminal Metal` (thickness and material; components/fields.terminal_sheet), None
     without either or with 0: a perfect plate [A70]. No value is assumed (the user, 2026-10-26: "if none is
     specified, it should be treated as perfect conductor so the User can identify it by seeing black areas and the
-    knife's edge"): a part whose terminal is not given shows its pad dark with a sharp rim, the cue to give it."""
-    from ..components.fields import terminal_sheet
-    return terminal_sheet(fp) or None
+    knife's edge"): a part whose terminal is not given shows its pad dark with a sharp rim, the cue to give it.
+    Unless `analysis` (AnalysisSettings) has the generic terminal sheet on: terminal_sheet_for."""
+    return terminal_sheet_for(fp, analysis)[0]
+
+
+def terminal_sheet_for(fp, analysis=None) -> tuple[Optional[float], bool]:
+    """(the part's terminal sheet in Ω per square or None for a perfect plate, whether it is the generic one).
+    The part's own value (its field, 0 included: a perfect plate it was given) always wins; a part without one gets
+    analysis.generic_terminal_sheet_ohms when analysis.generic_terminal_sheet is on [A141], else it stays a perfect
+    plate as before (terminal_of). A generic value of 0 is a perfect plate too, and not counted as generic."""
+    from ..components.fields import terminal_problem, terminal_sheet
+    own = terminal_sheet(fp)
+    if own is not None:
+        return own or None, False
+    if terminal_problem(fp):            # a field that is there but unreadable: not the generic value, a perfect plate
+        return None, False
+    if analysis is not None and getattr(analysis, "generic_terminal_sheet", False):
+        ohms = float(analysis.generic_terminal_sheet_ohms)
+        if ohms > 0:
+            return ohms, True
+    return None, False
+
+
+def record_terminal(st: StackBuild, fp, generic: bool):
+    """Note in the model `st` how a part's terminal sheet came about: generic (st.terminals True), its own (False),
+    or an unreadable field (st.terminal_problems: the part keeps a perfect plate, terminal_sheet_for)."""
+    from ..components.fields import terminal_problem
+    bad = terminal_problem(fp)
+    if bad:
+        st.terminal_problems[fp.reference] = bad
+    else:
+        st.terminals[fp.reference] = generic
+
+
+GENERIC_NOTE_REFS = 10      # the parts a generic-terminal note names before "…"
+GENERIC_NOTE_HEAD = "generic Terminal Sheet Resistance"     # how every generic-terminal note starts (merge_parts)
+
+
+def natural_key(ref: str) -> list:
+    """A reference's sort key that reads its number as a number (C1, C3, C28, L1, not C1, C28, C3)."""
+    import re
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", ref)]
+
+
+def is_terminal_note(text: str) -> bool:
+    """Whether a note is one of the generic-terminal notes (generic_terminal_notes, the unreadable fields' lines):
+    split.merge_parts rebuilds them from the parts' maps instead of keeping each part's own."""
+    return text.startswith(GENERIC_NOTE_HEAD) or (" can't be read: a perfect terminal" in text
+                                                  and text.startswith("Terminal "))
+
+
+def sheet_text(ohms: float) -> str:
+    """A sheet resistance as the notes and the report's settings table write it: "0.5 mΩ/□", "2 Ω/□"."""
+    return f"{ohms:.3g} Ω/□" if ohms >= 1 else f"{ohms * 1e3:.3g} mΩ/□"
+
+
+def generic_terminal_notes(terminals: dict[str, bool], ohms: float, where: str = "", problems: Optional[dict] = None
+                           ) -> list[str]:
+    """The notes about terminal sheets for a set of parts `terminals` (StackBuild.terminals: reference -> generic or the
+    part's own): the generic value used, naming the first GENERIC_NOTE_REFS parts (natural order) and how many carry
+    their own value, or that none does [A141]; none when no part is generic. `problems` {ref: text}: each part whose
+    Terminal Sheet Resistance / Terminal Metal is written but unreadable (kept a perfect terminal, not given the
+    generic one) gets its own line. `where`: " in this stage's models" for a stage's view, "" for the run's note."""
+    out = []
+    generic = sorted((r for r, g in terminals.items() if g), key=natural_key)
+    if generic:
+        own = len(terminals) - len(generic)
+        names = ", ".join(generic[:GENERIC_NOTE_REFS]) + (", …" if len(generic) > GENERIC_NOTE_REFS else "")
+        head = f"{GENERIC_NOTE_HEAD} {sheet_text(ohms)} used{where}"
+        if own == 0:
+            out.append(f"{head} for every part ({len(generic)}: {names}); none carries its own Terminal Sheet "
+                       "Resistance")
+        else:
+            out.append(f"{head} for {len(generic)} part{'s' if len(generic) != 1 else ''} without their own "
+                       f"({names}); {own} part{'s' if own != 1 else ''} {'carry' if own != 1 else 'carries'} "
+                       f"{'their' if own != 1 else 'its'} own")
+    out += [problems[r] for r in sorted(problems or {}, key=natural_key)]
+    return out
+
+
+def view_wording(setup) -> str:
+    """Where a view's generic-terminal note says it applies: " in this stage's models" for a power stage (its models
+    include the DC input model), " in this path's models" for a route, " in this load's / rail's models" else."""
+    kind = type(setup).__name__
+    word = {"ConverterSetup": "stage", "RouteSetup": "path", "DcLoadSetup": "load", "PdnSetup": "rail"}.get(kind, "view")
+    return f" in this {word}'s models"
+
+
+def note_generic_terminals(setups: list, config: Config, result: Optional["SimulationResult"] = None) -> list[str]:
+    """Add each setup's terminal-sheet notes to its result's notes (the views: Results tab and report) and return
+    the run's notes (every model's parts together; none when no part got a generic sheet and no field is unreadable).
+    A view's parts are those of its own models (fine and extra runs), the board-wide model is the run's. With
+    `result` its `generic_terminals` / `terminal_problems` are filled, so a split Simulate's merge_parts can rebuild
+    ONE run note from its parts' maps. Nothing without analysis.generic_terminal_sheet: the perfect plates stand
+    unsaid, as before."""
+    if not config.analysis.generic_terminal_sheet:
+        return []
+    ohms = config.analysis.generic_terminal_sheet_ohms
+    everyone: dict[str, bool] = {}
+    bad_all: dict[str, str] = {}
+    for s in setups:
+        mine: dict[str, bool] = {}
+        bad: dict[str, str] = {}
+        for run in _model_runs(s):
+            stack = {"terminals": dict(getattr(run.build, "terminals", {})),
+                     "bad": dict(getattr(run.build, "terminal_problems", {}))}
+            everyone.update(stack["terminals"])
+            bad_all.update(stack["bad"])
+            if run is not getattr(s, "cavity", None):       # the board-wide model is the run's, not this view's
+                mine.update(stack["terminals"])
+                bad.update(stack["bad"])
+        res = getattr(s, "res", None)
+        if res is not None and hasattr(res, "notes"):
+            res.notes += [n for n in generic_terminal_notes(mine, ohms, view_wording(s), bad) if n not in res.notes]
+    if result is not None:
+        result.generic_terminals, result.terminal_problems = everyone, bad_all
+    return generic_terminal_notes(everyone, ohms, "", bad_all)
 
 
 def terminal_rect(fp, pads: list, metal: tuple):
@@ -1214,7 +1340,8 @@ def switch_lids(st: StackBuild, board: Board, config: Config, plane_nets: set[st
                 done.add((el.ref, net))
                 if entry != "tab" and max(min(p.size) for p in pads) < TAB_MM:
                     continue
-                sheet = terminal_of(el.fp, None)
+                sheet, generic = terminal_sheet_for(el.fp, config.analysis)
+                record_terminal(st, el.fp, generic)
                 rect = terminal_rect(el.fp, pads, pin_params(el.ref).metal)     # its die or clip's contact [A78]
                 lid, bonds = part_lid(st, pads, el.ref, snap, pin_params(el.ref).bond, sheet, fed=True, rect=rect)
                 if lid is not None:
@@ -4995,6 +5122,7 @@ def _simulate(board: Board, config: Config, nets: Optional[list[str]], progress:
     runs_all = [r for s in everything for r in [s.fine, getattr(s, "cavity", None), *getattr(s, "extra_runs", ())]
                 if r is not None and getattr(r, "exc", None) is not None]
     stacks = {id(x): x for r in runs_all for x in (r.exc.stack, getattr(r.exc.stack, "_base", None)) if x is not None}
+    result.notes += note_generic_terminals(everything, config, result)
     n_diag = sum(getattr(x, "lu_fallbacks", 0) for x in stacks.values())
     if n_diag:
         result.notes.append(f"{n_diag} model(s) at this resolution passed the sparse solver's usual size limit "

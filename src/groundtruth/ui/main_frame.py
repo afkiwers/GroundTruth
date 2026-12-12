@@ -187,13 +187,14 @@ def keep_run(keep: dict, res, cfg, progress):
     never fails the Simulate). keep: MainFrame._history_inputs."""
     from .. import __version__
     from ..report import formats
-    from ..report.history import HistoryError, cell_mm_of, run_meta
+    from ..report.history import HistoryError, cell_mm_of, run_meta, run_options
     progress("keeping the run in the history…", 1.0)
     try:
         pitches = [r.grid.d for r in list(res.routes) + list(res.converters) if getattr(r, "grid", None) is not None]
         meta = run_meta(keep["path"], keep["source"], by="plugin", resolution=cfg.analysis.resolution,
                         what_if=keep["what_if"], edits=keep["edits"], seconds=time.monotonic() - keep["t0"],
-                        solver=res.solver, cell_mm=cell_mm_of(pitches, cfg.analysis.resolution))
+                        solver=res.solver, cell_mm=cell_mm_of(pitches, cfg.analysis.resolution),
+                        options=run_options(cfg.analysis))
         text = formats.to_json(keep["path"], sort_issues(res.issues), res.routes,
                                {"mode": keep["mode"], "version": __version__}, res.converters, res.bridges,
                                list(getattr(res, "dc_loads", ())), list(getattr(res, "pdn", ())),

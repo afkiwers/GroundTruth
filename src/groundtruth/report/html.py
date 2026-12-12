@@ -1779,6 +1779,7 @@ def _suggestions_section(res) -> str:
 def _appendix(config, board=None) -> str:
     """The appendix: how the run was set up (limits, distances, standards, the band, solver settings), the board's
     quasi-static limit [A47] and the method's limits, so a reader knows what the figures are."""
+    from ..analysis.simulate import sheet_text
     from ..components.values import format_si
     from ..emi.conducted import describe, stage_limit
     a = getattr(config, "analysis", None)
@@ -1794,6 +1795,10 @@ def _appendix(config, board=None) -> str:
                      ("Plane capacitance", "on" if a.plane_capacitance
                                                                      else "off"),
                      ("Plane screening", "on" if a.plane_screening else "off"),
+                     ("Generic terminal sheet", f"{sheet_text(a.generic_terminal_sheet_ohms)} for parts "
+                      "without their own Terminal Sheet Resistance" if a.generic_terminal_sheet
+                      and a.generic_terminal_sheet_ohms > 0 else "off" if not a.generic_terminal_sheet
+                      else "on at 0: perfect terminals (nothing generic used)"),
                      ("Radiated limit", a.limit_text()),
                      ("Conducted standard", describe(*stage_limit(None, None, a)) if a.conducted != "none"
                       else "none"),

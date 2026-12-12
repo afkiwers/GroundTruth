@@ -422,7 +422,7 @@ def _keep_run(args, board, sc, cfg, issues, routes, converters, bridges, thermal
     cap_bias: each capacitor at its DC voltage (SimulationResult.cap_bias), for the JSON; run_notes: the run's own
     notes (SimulationResult.notes), in the JSON and the page."""
     from .report import formats
-    from .report.history import HistoryError, cell_mm_of, edit_texts, history_for, run_meta
+    from .report.history import HistoryError, cell_mm_of, edit_texts, history_for, run_meta, run_options
     from .report.html import render_html
     source = "file (zones refilled by kicad-cli for the run)" if args.refill_zones else "file"
     try:
@@ -435,6 +435,7 @@ def _keep_run(args, board, sc, cfg, issues, routes, converters, bridges, thermal
                             run_notes=run_notes),
             run_meta(args.board, source, by="cli", resolution=cfg.analysis.resolution, what_if=args.what_if,
                      edits=edit_texts(edits), only=args.nets or [], seconds=seconds, solver=solver,
+                     options=run_options(cfg.analysis),
                      cell_mm=cell_mm_of([r.grid.d for r in list(routes) + list(converters)
                                          if getattr(r, "grid", None) is not None], cfg.analysis.resolution)))
     except (OSError, HistoryError) as e:
@@ -565,11 +566,21 @@ def _apply_what_if(board, cfg, quiet: bool):
 
 def _solver_options(cfg, args):
     """--gpu overrides analysis.gpu for this run; --sparse chooses the factorisation backend (solver/sparse.py);
-    --plane-screening overrides analysis.plane_screening; --resolution sets the models' node factor."""
+    --plane-screening overrides analysis.plane_screening; --generic-terminal-sheet (and its -ohms value) the
+    analysis.generic_terminal_sheet pair; --resolution sets the models' node factor."""
     if getattr(args, "gpu", None):
         cfg.analysis.gpu = args.gpu
     if getattr(args, "plane_screening", None):
         cfg.analysis.plane_screening = args.plane_screening == "on"
+    if getattr(args, "generic_terminal_sheet", None):
+        cfg.analysis.generic_terminal_sheet = args.generic_terminal_sheet == "on"
+    if getattr(args, "generic_terminal_sheet_ohms", None):
+        from .config.settings import _sheet_ohms
+        problems: list[str] = []
+        ohms = _sheet_ohms(args.generic_terminal_sheet_ohms, "--generic-terminal-sheet-ohms", problems)
+        if problems:
+            raise CliError("; ".join(problems))
+        cfg.analysis.generic_terminal_sheet_ohms = ohms
     if getattr(args, "sparse", None):
         cfg.analysis.sparse = args.sparse
     if getattr(args, "resolution", None):
@@ -765,6 +776,13 @@ def build_parser() -> argparse.ArgumentParser:
                              "at high frequency: right where the one sheet per layer is 7-27 %% off, but a board-wide "
                              "solve on a multi-layer board takes about 1.1x as long (default: "
                              "analysis.plane_screening in the settings, on)")
+        sp.add_argument("--generic-terminal-sheet", choices=("on", "off"),
+                        help="every lumped part without its own Terminal Sheet Resistance / Terminal Metal gets a "
+                             "generic terminal sheet (a typical SMD end cap and solder; a part's own value always "
+                             "wins; the run says so) (default: analysis.generic_terminal_sheet in the settings, off)")
+        sp.add_argument("--generic-terminal-sheet-ohms", metavar="VALUE",
+                        help="the generic terminal sheet's resistance per square, e.g. 0.5mOhm (default: "
+                             "analysis.generic_terminal_sheet_ohms in the settings, 0.5 mOhm)")
         sp.add_argument("--resolution", type=float, choices=(1, 2, 4, 8, 16, 20, 25), metavar="N",
                         help="every model gets N times the nodes (cells 1/sqrt(N) in size): 1 (default), 2, 4, 8, "
                              "16, 20, 25; memory and time grow about as much (a PDN rail's model at least 2)")
@@ -1027,6 +1045,9 @@ def cmd_verify(args) -> int:
     sim += ["--refill-zones"] * args.refill_zones + ["--history"] * args.history + ["-v"] * args.verbose
     sim += ["--all-cores"] * args.all_cores + (["--gpu", args.gpu] if args.gpu else [])
     sim += ["--plane-screening", args.plane_screening] if args.plane_screening else []
+    sim += ["--generic-terminal-sheet", args.generic_terminal_sheet] if args.generic_terminal_sheet else []
+    sim += ["--generic-terminal-sheet-ohms", args.generic_terminal_sheet_ohms] \
+        if args.generic_terminal_sheet_ohms else []
     sim += ["--resolution", f"{args.resolution:g}"] if args.resolution else []
     sim_args = build_parser().parse_args(sim)
     sim_args.for_verify = True               # no "FAILED (--fail-on ...)" line of its own: the cases are the verdict
