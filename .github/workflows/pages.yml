@@ -1,0 +1,72 @@
+# Republish GroundTruth's own KiCad Plugin and Content Manager repository (GitHub Pages) from the existing releases,
+# by hand (Actions > "Republish the KiCad repository" > Run workflow). Nothing is built or signed and no secret is
+# needed: it only reads each release's *.pcm.json entry and the newest package's icon, as release.yml's last steps do.
+# Use it after changing how many versions the site lists (PCM_KEEP, here and in release.yml: keep them equal).
+# GitHub releases are not touched.
+
+name: Republish the KiCad repository
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write             # publish the KiCad repository
+  id-token: write          # (GitHub Pages deployment)
+
+concurrency:
+  group: release-packages  # the same group as release.yml: its deployment and this one never run together
+  cancel-in-progress: false
+
+env:
+  PCM_KEEP: 1              # versions listed: the newest only (same as release.yml)
+  PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: No private key in the repository
+        run: git ls-files -z | xargs -0 python tools/make_pcm_repository.py check-no-key
+
+      - name: The KiCad repository from the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p entries icon
+          for t in $(gh release list --repo "${{ github.repository }}" --limit 200 --exclude-drafts \
+                       --json tagName --jq '.[].tagName'); do
+            gh release download "$t" --repo "${{ github.repository }}" --pattern '*.pcm.json' --dir entries \
+              --skip-existing || true      # releases from before the entries have none
+          done
+          # the icon comes from the newest release's KiCad package (gh lists releases newest first)
+          for t in $(gh release list --repo "${{ github.repository }}" --limit 200 --exclude-drafts \
+                       --json tagName --jq '.[].tagName'); do
+            gh release download "$t" --repo "${{ github.repository }}" --pattern 'groundtruth-*-pcm.zip' --dir icon \
+              && break
+          done
+          python tools/make_pcm_repository.py site entries icon/groundtruth-*-pcm.zip "$PAGES_URL" site \
+            --keep "$PCM_KEEP"
+
+      - name: No private key in the repository files
+        run: python tools/make_pcm_repository.py check-no-key site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

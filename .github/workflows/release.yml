@@ -1,6 +1,6 @@
 # On every published GitHub release: build the KiCad package and the signed compute-server package (what
 # build_package.cmd builds on the PC), attach them to the release, and publish the KiCad Plugin and Content Manager
-# repository on GitHub Pages with every release's version, so KiCad offers each release as an update
+# repository on GitHub Pages with the newest release's version, so KiCad offers each release as an update
 # (KiCad: Plugin and Content Manager > Manage... > Add https://<owner>.github.io/<repo>/repository.json).
 #
 # The last step also tells the shared KiCad repository (afkiwers/kicad-plugins, one URL for all of the author's
@@ -38,6 +38,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # How many versions GroundTruth's own KiCad repository (GitHub Pages) lists: the newest only, as the shared
+  # repository does. GitHub releases keep every version. pages.yml uses the same number; change both together.
+  PCM_KEEP: 1
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
   PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
 
@@ -112,7 +115,8 @@ jobs:
             gh release download "$t" --repo "${{ github.repository }}" --pattern '*.pcm.json' --dir entries \
               --skip-existing || true      # releases from before this workflow have none
           done
-          python tools/make_pcm_repository.py site entries dist/groundtruth-*-pcm.zip "$PAGES_URL" site
+          python tools/make_pcm_repository.py site entries dist/groundtruth-*-pcm.zip "$PAGES_URL" site \
+            --keep "$PCM_KEEP"
 
       - uses: actions/upload-pages-artifact@v5
         with:
