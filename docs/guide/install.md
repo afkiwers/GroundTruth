@@ -6,7 +6,7 @@ The KiCad plugin, the command line, the development setup, and where things are.
 
 First, in KiCad, enable the API: **Preferences → Plugins → Enable KiCad API**, then restart KiCad. It is needed however the plugin is installed.
 
-**From the GroundTruth repository** (recommended: updates arrive by themselves): **Tools → Plugin and Content Manager → Manage…**, **Add** `https://afkiwers.github.io/GroundTruth/repository.json`, pick that repository in the manager's list, install **GroundTruth**, **Apply Pending Changes**. Every new release then shows as an update.
+**From the shared plugin repository** (recommended: updates arrive by themselves): **Tools → Plugin and Content Manager → Manage…**, **Add** `https://afkiwers.github.io/kicad-plugins/repository.json` (one URL for all of the author's KiCad plugins; GroundTruth's own `https://afkiwers.github.io/GroundTruth/repository.json` still works and lists the same releases), pick that repository in the manager's list, install **GroundTruth**, **Apply Pending Changes**. Every new release then shows as an update.
 
 **From a zip:** each [release](https://github.com/afkiwers/GroundTruth/releases) has the package attached (`groundtruth-<version>-<commit>-pcm.zip`); `build_package.cmd` in the repository folder builds one from the current files (`--committed`: from the last commit; `python tools/make_pcm_package.py` on any system). In KiCad: **Tools → Plugin and Content Manager → Install from File…**, pick the zip, **Apply Pending Changes**. A newer zip installs as an update.
 
