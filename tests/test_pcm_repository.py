@@ -72,6 +72,58 @@ def test_the_kicad_repository_lists_every_release_with_its_download(tmp_path):
     assert r["packages"]["update_timestamp"] == int(now.timestamp())
 
 
+def _three_entries(tmp_path: Path) -> list[dict]:
+    """Release entries of three versions, oldest first."""
+    return [repo.entry(_package(tmp_path / f"g-{v}.zip", v), f"https://x/{v}.zip")
+            for v in ("0.1.42000", "0.1.42300", "0.1.42600")]
+
+
+def _listed(files: dict) -> list[str]:
+    """The version numbers packages.json lists, in order."""
+    return [x["version"] for x in json.loads(files["packages.json"])["packages"][0]["versions"]]
+
+
+def test_keep_trims_the_site_to_the_newest_versions(tmp_path):
+    """keep 1 and 2 list the newest one and two versions (newest first), no keep lists all, a keep above the
+    count lists all; the package's metadata and icon are those of the newest release either way."""
+    entries = _three_entries(tmp_path)
+    icon = tmp_path / "g-0.1.42600.zip"
+    now = datetime(2026, 10, 23, tzinfo=timezone.utc)
+    assert _listed(repo.site(entries, icon, "https://x/", now, keep=1)) == ["0.1.42600"]
+    assert _listed(repo.site(entries, icon, "https://x/", now, keep=2)) == ["0.1.42600", "0.1.42300"]
+    assert _listed(repo.site(entries, icon, "https://x/", now)) == ["0.1.42600", "0.1.42300", "0.1.42000"]
+    assert _listed(repo.site(entries, icon, "https://x/", now, keep=10)) == ["0.1.42600", "0.1.42300", "0.1.42000"]
+
+
+@pytest.mark.parametrize("bad", [0, -1, 1.5, True])
+def test_keep_must_be_a_whole_number_of_at_least_one(tmp_path, bad):
+    """The function refuses 0, negatives, fractions and booleans with a clear message."""
+    entries = _three_entries(tmp_path)
+    with pytest.raises(ValueError, match="whole number >= 1"):
+        repo.site(entries, tmp_path / "g-0.1.42600.zip", "https://x/", datetime.now(timezone.utc), keep=bad)
+
+
+def test_the_site_command_takes_keep(tmp_path, monkeypatch, capsys):
+    """CLI: `site ... --keep 1` writes one version; --keep 0 and --keep x stop with an argparse error."""
+    entries = tmp_path / "entries"
+    entries.mkdir()
+    for e in _three_entries(tmp_path):
+        v = e["version"]["version"]
+        (entries / f"g-{v}.pcm.json").write_text(json.dumps(e), encoding="utf-8")
+    icon = tmp_path / "g-0.1.42600.zip"
+    out = tmp_path / "site"
+    base = ["make_pcm_repository.py", "site", str(entries), str(icon), "https://x/", str(out)]
+    monkeypatch.setattr(sys, "argv", base + ["--keep", "1"])
+    assert repo.main() == 0
+    assert [x["version"] for x in json.loads((out / "packages.json").read_text())["packages"][0]["versions"]] \
+        == ["0.1.42600"]
+    for bad in ("0", "x", "-2"):
+        monkeypatch.setattr(sys, "argv", base + ["--keep", bad])
+        with pytest.raises(SystemExit):
+            repo.main()
+        assert "whole number >= 1" in capsys.readouterr().err
+
+
 def test_a_private_key_is_found_in_files_folders_and_zips(tmp_path):
     """check-no-key: a PEM private key in a file, in a folder or inside a zip is found (the workflow then stops
     before uploading); the public half (hex) and ordinary files are not."""

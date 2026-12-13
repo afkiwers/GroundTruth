@@ -4,9 +4,10 @@ create a new release it should create those automatically"; .github/workflows/re
     .venv/Scripts/python tools/make_pcm_repository.py entry ZIP URL OUT.json
         # one release's version entry: the package's metadata.json (from inside ZIP, as make_pcm_package.py wrote
         # it) and the download fields KiCad needs (URL, SHA-256, sizes), uploaded beside the zip as <zip>.pcm.json
-    .venv/Scripts/python tools/make_pcm_repository.py site ENTRIES_DIR ICON_ZIP BASE_URL OUT_DIR
-        # repository.json, packages.json and resources.zip in OUT_DIR from every release's entry: the newest
-        # release's metadata, every release's version (so KiCad offers updates and older versions)
+    .venv/Scripts/python tools/make_pcm_repository.py site ENTRIES_DIR ICON_ZIP BASE_URL OUT_DIR [--keep N]
+        # repository.json, packages.json and resources.zip in OUT_DIR from the releases' entries: the newest
+        # release's metadata and the versions of the N newest releases (default: every release, so KiCad offers
+        # updates and older versions; --keep 1: only the newest, as the shared repository lists)
     .venv/Scripts/python tools/make_pcm_repository.py check-no-key FILE_OR_DIR ...
         # fails when a private key (PEM) is inside: the built packages and the repository are checked before upload
 
@@ -58,10 +59,27 @@ def _resource(url: str, data: bytes, now: datetime) -> dict:
             "update_time_utc": now.strftime("%Y-%m-%d %H:%M:%S")}
 
 
-def site(entries: list[dict], icon_zip: Path, base_url: str, now: datetime) -> dict[str, bytes]:
-    """The repository's files {name: bytes}: packages.json (the newest entry's metadata with every entry's version,
-    newest first, one per version number), resources.zip (<identifier>/icon.png, the package icon KiCad lists) and
-    repository.json pointing at both."""
+def check_keep(keep: int | None) -> int | None:
+    """`keep` itself when it is None (no limit) or a whole number >= 1; otherwise a ValueError saying so."""
+    if keep is not None and (isinstance(keep, bool) or not isinstance(keep, int) or keep < 1):
+        raise ValueError(f"keep must be a whole number >= 1, not {keep!r}")
+    return keep
+
+
+def _keep_arg(text: str) -> int:
+    """argparse type for --keep: a whole number >= 1, else an error message naming the problem."""
+    try:
+        return check_keep(int(text))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a whole number >= 1, not {text!r}") from None
+
+
+def site(entries: list[dict], icon_zip: Path, base_url: str, now: datetime,
+         keep: int | None = None) -> dict[str, bytes]:
+    """The repository's files {name: bytes}: packages.json (the newest entry's metadata with the entries' versions,
+    newest first, one per version number; only the `keep` newest versions when keep is given, all when None),
+    resources.zip (<identifier>/icon.png, the package icon KiCad lists) and repository.json pointing at both."""
+    check_keep(keep)
     if not entries:
         raise ValueError("no release entries")
     entries = sorted(entries, key=lambda e: version_key(e["version"]["version"]), reverse=True)
@@ -72,7 +90,7 @@ def site(entries: list[dict], icon_zip: Path, base_url: str, now: datetime) -> d
         if v["version"] not in seen:
             seen.add(v["version"])
             versions.append(v)
-    package["versions"] = versions
+    package["versions"] = versions[:keep]   # newest first, so the slice keeps the newest (None: all)
     packages = (json.dumps({"packages": [package]}, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     res = io.BytesIO()
     with zipfile.ZipFile(icon_zip) as src, zipfile.ZipFile(res, "w", zipfile.ZIP_DEFLATED) as z:
@@ -117,6 +135,8 @@ def main() -> int:
     s.add_argument("icon_zip", type=Path)
     s.add_argument("base_url")
     s.add_argument("out", type=Path)
+    s.add_argument("--keep", type=_keep_arg, default=None, metavar="N",
+                   help="list only the N newest versions (a whole number >= 1; default: all)")
     c = sub.add_parser("check-no-key")
     c.add_argument("paths", type=Path, nargs="+")
     args = ap.parse_args()
@@ -125,7 +145,8 @@ def main() -> int:
         print(args.out)
     elif args.cmd == "site":
         entries = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(args.entries.glob("*.pcm.json"))]
-        files = site(entries, args.icon_zip, args.base_url, datetime.now(timezone.utc))
+        files = site(entries, args.icon_zip, args.base_url, datetime.now(timezone.utc),
+                     keep=args.keep)
         args.out.mkdir(parents=True, exist_ok=True)
         for name, data in files.items():
             (args.out / name).write_bytes(data)
