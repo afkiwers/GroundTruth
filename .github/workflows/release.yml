@@ -44,6 +44,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      PLUGINS_DISPATCH_TOKEN: ${{ secrets.PLUGINS_DISPATCH_TOKEN }}   # job-level: the last step's `if` tests it
     steps:
       - uses: actions/checkout@v7
         with:
@@ -118,11 +120,10 @@ jobs:
 
       - name: Tell the shared KiCad repository
         # runs after the entry .pcm.json is on the release; only when the optional secret is set (secrets cannot be
-        # tested in `if` directly, so it goes through env). continue-on-error: a failed notification must never fail
+        # tested in `if` directly, so it goes through the job's env, which a step's `if` can read). continue-on-error: a failed notification must never fail
         # the release: the shared site refreshes at its daily run anyway.
         continue-on-error: true
         env:
-          PLUGINS_DISPATCH_TOKEN: ${{ secrets.PLUGINS_DISPATCH_TOKEN }}
           GH_TOKEN: ${{ secrets.PLUGINS_DISPATCH_TOKEN }}
         if: env.PLUGINS_DISPATCH_TOKEN != ''
         run: |
