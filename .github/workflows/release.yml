@@ -3,6 +3,11 @@
 # repository on GitHub Pages with every release's version, so KiCad offers each release as an update
 # (KiCad: Plugin and Content Manager > Manage... > Add https://<owner>.github.io/<repo>/repository.json).
 #
+# The last step also tells the shared KiCad repository (afkiwers/kicad-plugins, one URL for all of the author's
+# plugins: https://afkiwers.github.io/kicad-plugins/repository.json) that a release is out, with a repository_dispatch
+# event, so it collects this release's *.pcm.json entry at once. It needs the optional Actions secret
+# PLUGINS_DISPATCH_TOKEN and is skipped without it (the shared site then refreshes at its daily run).
+#
 # The private release key is NOT in the repository. It is the encrypted Actions secret GROUNDTRUTH_RELEASE_KEY
 # (Settings > Secrets and variables > Actions), written to an owner-only temporary file for the build step and
 # deleted at its end; GitHub masks it in the logs and does not hand it to workflows of forks' pull requests.
@@ -110,6 +115,19 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+
+      - name: Tell the shared KiCad repository
+        # runs after the entry .pcm.json is on the release; only when the optional secret is set (secrets cannot be
+        # tested in `if` directly, so it goes through env). continue-on-error: a failed notification must never fail
+        # the release: the shared site refreshes at its daily run anyway.
+        continue-on-error: true
+        env:
+          PLUGINS_DISPATCH_TOKEN: ${{ secrets.PLUGINS_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ secrets.PLUGINS_DISPATCH_TOKEN }}
+        if: env.PLUGINS_DISPATCH_TOKEN != ''
+        run: |
+          gh api repos/afkiwers/kicad-plugins/dispatches -f event_type=plugin-released \
+            -f "client_payload[repo]=${{ github.repository }}"
 
   pages:
     needs: build

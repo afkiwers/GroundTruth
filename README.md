@@ -28,7 +28,8 @@ and the same settings file, and give the same results.
 
 **The KiCad plugin.** In KiCad, enable the API (**Preferences → Plugins → Enable KiCad API**, restart KiCad). Then
 **Tools → Plugin and Content Manager → Manage… → Add** the repository
-`https://afkiwers.github.io/GroundTruth/repository.json`, select it and install **GroundTruth**; new releases show up
+`https://afkiwers.github.io/kicad-plugins/repository.json` (one URL for all of the author's KiCad plugins; the
+older `https://afkiwers.github.io/GroundTruth/repository.json` still works), select it and install **GroundTruth**; new releases show up
 as updates. Each [release](https://github.com/afkiwers/GroundTruth/releases) also has the package as a zip for
 **Install from File…**. On the first start KiCad builds the plugin's Python environment (a few minutes); the button
 **Analyse return paths** then appears in the PCB editor's top toolbar. The plugin has a fair few dependencies, so it can
